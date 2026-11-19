@@ -1,66 +1,69 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# SS14 Tactical DB
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Русскоязычный справочник по игре Space Station 14: каталог химических реагентов и рецептов, каталог экипировки и наборов снаряжения, калькулятор боеприпасов, подбор лечения, ботаника. Пользователи регистрируются, предлагают свои записи, администратор их модерирует.
+Курсовой проект по МДК 05.01. Тема: «Проектирование и дизайн информационной системы каталогизации игровых рецептов и снаряжения».
 
-## About Laravel
+## Требования
+- PHP 8.1 или новее (расширения: mbstring, openssl, pdo_sqlite или pdo_mysql, json, ctype, fileinfo, tokenizer, xml)
+- Composer 2
+- Для сборки стилей: Node.js 18+ и npm (или готовая папка `public/build`, собранная на другом компьютере)
+- Python 3 и `pip install pyyaml` нужны только для самостоятельного обновления данных из игры (необязательно: готовый `data.json` импортируется без Python)
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Установка (с нуля)
+Файлы проекта (папки `app`, `config`, `database`, `routes`, `resources`, `public`, `tests`, `tools`, файл `data.json`) накладываются на чистый Laravel 10.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+```
+composer create-project laravel/laravel:^10.0 ss14
+# скопируйте файлы проекта поверх папки ss14 (папки сливать, не заменять)
+cd ss14
+php tools/post-install.php          # для MySQL: php tools/post-install.php --mysql
+php artisan key:generate
+composer install
+php artisan migrate --seed
+php artisan chemistry:sync --file=data.json
+npm install
+npm run build
+php artisan serve
+```
+Сайт откроется на http://127.0.0.1:8000. Если данных нет или они устарели, система сама запустит обновление в фоне (`php artisan data:ensure` показывает состояние).
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## Учётные записи после `migrate --seed`
+| Роль | Email | Пароль |
+|---|---|---|
+| Администратор | admin@ss14.local | Admin-12345 |
+| Пользователь | user@ss14.local | User-12345 |
 
-## Learning Laravel
+Пароли задаются в `.env` (`SEED_ADMIN_PASSWORD`, `SEED_USER_PASSWORD`) до выполнения `--seed`; на реальном сервере обязательно смените их. Создать дополнительного администратора: `php artisan user:admin boss@example.com --password=Секрет-123` (если пароль не указан, он будет сгенерирован; для существующего пользователя команда просто назначает роль администратора).
+Сидер также создаёт две демонстрационные записи «на модерации».
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+## Тесты
+```
+php artisan test
+```
+Тесты используют SQLite в памяти (`phpunit.xml` настраивает `tools/post-install.php`). Проверяются: разбор эффектов реагентов, актуальность данных, вход и регистрация, роли и ответ 403, модерация, редактирование и удаление своих записей, сидер и команда `user:admin`.
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+## Что показать на защите (все интерфейсы)
+1. **Гость**: каталог реагентов (`/reagents`), поиск и фильтры, выбор форка в боковой панели; клик по карточке открывает боковую панель с эффектами и рецептом; каталог экипировки; калькулятор боеприпасов (`/ordnance`): сборщик смеси, урон по дистанции, поверхность смесей; «Чем лечить?»; ботаника.
+2. **Регистрация и вход**: создайте нового пользователя; показать, что без входа `/reagents/create` и `/my` перенаправляют на вход.
+3. **Пользователь** (user@ss14.local): добавить реагент и рецепт; запись получает статус «на модерации» и не видна в каталоге; «Мои записи» (`/my`): изменить и удалить; комментарий и избранное у опубликованной записи.
+4. **Права**: под обычным пользователем открыть `/admin` → ответ 403.
+5. **Администратор** (admin@ss14.local): панель `/admin`: одобрить и отклонить записи, сменить роль пользователя; одобренная запись появилась в каталоге.
+6. **Обновление данных**: `php artisan data:ensure` показывает состояние данных.
+7. **Тесты**: `php artisan test` (все зелёные).
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+## Структура
+- `app/Http/Controllers`: контроллеры (каталоги, инструменты, модерация, личный кабинет)
+- `app/Support`: `ReagentEffectPresenter` (перевод эффектов), `DataFreshness` (автообновление данных), `ForkContext`
+- `app/Console/Commands`: `chemistry:sync`, `equipment:sync`, `data:ensure`, `user:admin`
+- `tools/extractors`: Python-экстракторы данных игры (запускаются автоматически)
+- `public/js/ordnance*.js`: калькулятор боеприпасов; данные `resources/data/ordnance`
+- `config/game_sources.php`: реестр игровых форков
 
-## Laravel Sponsors
+## Устранение неполадок
+- «Class CheckRole / alias role»: повторно выполните `php tools/post-install.php`.
+- «table users already exists»: удалите стандартные миграции Laravel 10 (скрипт делает это сам).
+- Пустой каталог экипировки: данные экипировки собирает экстрактор (нужны Python и интернет), либо положите готовый `storage/app/equipment-items.json` и выполните `php artisan equipment:sync --file=storage/app/equipment-items.json`.
+- Старые стили: выполните `npm run build` и Ctrl+F5 в браузере.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
-
-### Premium Partners
-
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+## Лицензии и источники
+Данные калькулятора боеприпасов (`resources/data/ordnance/stories_cm.json`) и реестр форков взяты из проекта MikameO/space-station-recipes (GPL-3.0). Игровые данные принадлежат разработчикам Space Station 14 и форков. Игровые данные не являются реальной химией.

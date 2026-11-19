@@ -5,6 +5,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\CommentController;
 use App\Http\Controllers\EquipmentLoadoutController;
 use App\Http\Controllers\FavoriteController;
+use App\Http\Controllers\MyItemsController;
 use App\Http\Controllers\ReactionController;
 use App\Http\Controllers\ReagentController;
 use App\Http\Controllers\SourceController;
@@ -43,6 +44,17 @@ Route::middleware(['auth', 'role:user,admin'])->group(function () {
     Route::get('/reactions/create', [ReactionController::class, 'create'])->name('reactions.create');
     Route::post('/reactions', [ReactionController::class, 'store'])->name('reactions.store');
     Route::post('/comments', [CommentController::class, 'store'])->name('comments.store');
+    // Личный кабинет: свои записи, редактирование и удаление
+    Route::get('/my', [MyItemsController::class, 'index'])->name('my.index');
+    Route::get('/my/reagents/{reagent}/edit', [MyItemsController::class, 'editReagent'])->name('my.reagents.edit')->whereNumber('reagent');
+    Route::put('/my/reagents/{reagent}', [MyItemsController::class, 'updateReagent'])->name('my.reagents.update')->whereNumber('reagent');
+    Route::delete('/my/reagents/{reagent}', [MyItemsController::class, 'destroyReagent'])->name('my.reagents.destroy')->whereNumber('reagent');
+    Route::get('/my/reactions/{reaction}/edit', [MyItemsController::class, 'editReaction'])->name('my.reactions.edit')->whereNumber('reaction');
+    Route::put('/my/reactions/{reaction}', [MyItemsController::class, 'updateReaction'])->name('my.reactions.update')->whereNumber('reaction');
+    Route::delete('/my/reactions/{reaction}', [MyItemsController::class, 'destroyReaction'])->name('my.reactions.destroy')->whereNumber('reaction');
+    Route::get('/my/loadouts/{loadout}/edit', [MyItemsController::class, 'editLoadout'])->name('my.loadouts.edit')->whereNumber('loadout');
+    Route::put('/my/loadouts/{loadout}', [MyItemsController::class, 'updateLoadout'])->name('my.loadouts.update')->whereNumber('loadout');
+    Route::delete('/my/loadouts/{loadout}', [MyItemsController::class, 'destroyLoadout'])->name('my.loadouts.destroy')->whereNumber('loadout');
     Route::get('/favorites', [FavoriteController::class, 'index'])->name('favorites.index');
     Route::post('/favorites/{type}/{id}', [FavoriteController::class, 'toggle'])->name('favorites.toggle');
 });

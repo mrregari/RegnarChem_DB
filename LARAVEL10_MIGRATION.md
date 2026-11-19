@@ -1,3 +1,5 @@
+> Быстрая установка описана в README.md (скрипт tools/post-install.php делает шаги 2, 4, 4а, 5 автоматически). Ниже ручной вариант.
+
 # Перенос SS14 Tactical DB на Laravel 10 (PHP 8.1)
 
 В архиве проекта нет «скелета» фреймворка (composer.json, bootstrap/, config/, artisan, vite.config.js, package.json),
@@ -22,7 +24,7 @@
    Также удали `database/factories/UserFactory.php`, `database/seeders/DatabaseSeeder.php` и `app/Models/User.php` (наши заменят их).
 3. Скопируй из распакованного архива в `ss14-l10/` **со слиянием папок** (файлы поверх, папки целиком не заменяй, особенно `config/`, там лежат файлы Laravel):
    `app/`, `config/extractors.php`, `database/`, `routes/`, `resources/`, `public/js/`, `tests/`, `tools/`, а также `data.json`.
-   Из старого проекта скопируй ещё **`config/game_sources.php`** (его нет в архиве, а он нужен боковой панели источников).
+   Файл **`config/game_sources.php`** (реестр форков) уже лежит в архиве: он восстановлен из `config.py` образца, если свой оригинал потерян. Если оригинал нашёлся, оставь его.
    Если в старом проекте были другие свои файлы в `config/`, `storage/` или `public/` (спрайты, карты), перенеси и их.
 4. Зарегистрируй проверку ролей. В `ss14-l10/app/Http/Kernel.php` в массив `$middlewareAliases` добавь строку:
    ```php
@@ -55,12 +57,12 @@
 ## Возможные проблемы
 - «Class CheckRole / role not found»: не добавлен алиас из шага 4.
 - «Table users already exists»: не удалены стандартные миграции из шага 2.
-- «config game_sources»: не скопирован `config/game_sources.php`.
+- «config game_sources»: не скопирован `config/game_sources.php` (он есть в архиве).
 - Откат миграций (`migrate:rollback`) на SQLite в Laravel 10 требует `composer require doctrine/dbal`; обычный `migrate` не требует.
 
 ## Автообновление данных (Python спрятан и запускается сам)
 Скрипты `ss14_chem_extractor.py`, `ss14_equipment_extractor.py`, `sources.py` теперь лежат в `tools/extractors/`.
-**Положи туда же `config.py` из старого проекта** и удали старые копии скриптов из корня (пока `tools/extractors/config.py` нет,
+**Положи туда же свой `config.py`** (если и он потерян, возьми `tools/extractors/config.reference.py` из архива и переименуй в `config.py`) и удали старые копии скриптов из корня (пока `tools/extractors/config.py` нет,
 система использует старые скрипты из корня, ничего не ломается).
 
 Сайт сам запускает экстракторы в фоне, если:

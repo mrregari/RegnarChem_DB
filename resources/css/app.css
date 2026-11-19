@@ -285,3 +285,8 @@ body.drawer-open { overflow: hidden; }
 @media (max-width: 640px) { .ord-row { grid-template-columns: 1fr 70px 32px; } .ord-row input[type=range] { display: none; } }
 
 .data-notice { border-color: #8a6a22; color: #f0cf85; background: #1a150a; }
+
+/* Личный кабинет */
+.my-row { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
+.my-actions { display: flex; gap: var(--sp-2); align-items: center; }
+.my-actions form { margin: 0; }

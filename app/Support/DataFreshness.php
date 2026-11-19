@@ -173,7 +173,8 @@ final class DataFreshness
      */
     public static function kick(): ?string
     {
-        if (! config('extractors.auto_update')) {
+        // В консоли и в тестах фоновые процессы не запускаем.
+        if (! config('extractors.auto_update') || app()->runningInConsole() || app()->runningUnitTests()) {
             return null;
         }
         try {

@@ -2,7 +2,9 @@
 
 /*
  * Реестр игровых форков SS14 (источники данных для экстракторов и боковой панели).
- * 
+ *
+ * Восстановлен из FORK_REGISTRY файла config.py проекта space-station-recipes (MikameO, GPL-3.0),
+ * по которому написан Python-экстрактор. Читается и Laravel (name, color), и Python (raw_url, *_files, parent_fork…).
  * Чтобы добавить форк, добавьте запись с обязательными ключами raw_url, reagent_files, reaction_files.
  */
 
