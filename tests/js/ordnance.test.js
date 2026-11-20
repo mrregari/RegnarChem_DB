@@ -1,0 +1,75 @@
+// Запуск: node tests/js/ordnance.test.js (зависимостей нет). Проверяет расчёт и подбор под желаемый эффект.
+const assert = require('assert');
+const C = require('../../public/js/ordnance.js');
+const D = require('../../resources/data/ordnance/stories_cm.json');
+const casing = id => D.casings[id];
+const M15 = casing('RMCM15GrenadeCasing'), MORTAR = casing('RMC80mmMortarWarhead');
+const total = m => Object.values(m).reduce((a, b) => a + b, 0);
+let passed = 0;
+const test = (name, fn) => { try { fn(); passed++; console.log('ok   ' + name); } catch (e) { console.error('FAIL ' + name + '\n     ' + e.message); process.exitCode = 1; } };
+
+// ── расчёт: контрольные значения из описания механики ──
+test('M15: 100 АНФО + 80 циклонита → мощность 220, радиус 7,86', () => {
+  const s = C.stats(D, { RMCANFO: 100, RMCCyclonite: 80 }, M15, false);
+  assert.strictEqual(s.power, 220); assert.strictEqual(+s.blastRadius.toFixed(2), 7.86);
+});
+test('M15: 144 АНФО + 36 циклонита → мощность 198, радиус 7,92 (спад упёрся в минимум)', () => {
+  const s = C.stats(D, { RMCANFO: 144, RMCCyclonite: 36 }, M15, false);
+  assert.strictEqual(s.power, 198); assert.strictEqual(+s.blastRadius.toFixed(2), 7.92);
+});
+test('миномёт: 240 циклонита → мощность 360, радиус 10,59', () => {
+  const s = C.stats(D, { RMCCyclonite: 240 }, MORTAR, false);
+  assert.strictEqual(s.power, 360); assert.strictEqual(+s.blastRadius.toFixed(2), 10.59);
+});
+
+// ── подбор ──
+const OPT = { starts: 60, seed: 7 };
+test('максимум радиуса M15: уложились в объём корпуса и не хуже 8,4', () => {
+  const r = C.solve(D, M15, false, [], { kind: 'max', metric: 'blastRadius' }, OPT);
+  assert.ok(r.best, 'решение найдено'); assert.ok(total(r.best.mix) <= M15.vol, 'объём ' + total(r.best.mix));
+  assert.ok(r.best.stats.blastRadius >= 8.4, 'радиус ' + r.best.stats.blastRadius);
+});
+test('потолок огня 30/32/6 в M15 за разумный объём из реагентов с цепочкой до 4 шагов', () => {
+  const reqs = [{ metric: 'fireIntensity', value: 30 }, { metric: 'fireDuration', value: 32 }, { metric: 'reach', value: 6 }];
+  const r = C.solve(D, M15, false, reqs, { kind: 'volume' }, Object.assign({ maxSteps: 4 }, OPT));
+  assert.ok(r.best.feasible, 'требования выполнены'); assert.ok(r.best.volume <= 130, 'объём ' + r.best.volume);
+  for (const id of Object.keys(r.best.mix)) assert.ok((D.reagents[id].steps || []).length <= 4, id + ' длиннее цепочки АНФО');
+});
+test('найденная смесь воспроизводится расчётом интерфейса (тот же порядок реагентов)', () => {
+  const reqs = [{ metric: 'power', value: 150 }, { metric: 'blastRadius', value: 6 }];
+  const r = C.solve(D, M15, false, reqs, { kind: 'volume' }, OPT);
+  const again = C.stats(D, r.best.mix, M15, false);
+  assert.strictEqual(again.power, r.best.stats.power); assert.strictEqual(again.fireEntity, r.best.stats.fireEntity);
+  assert.ok(again.power >= 150 && again.blastRadius >= 6);
+});
+test('минимум объёма не больше, чем у «первой попавшейся» смеси', () => {
+  const reqs = [{ metric: 'power', value: 100 }];
+  const r = C.solve(D, M15, false, reqs, { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible && r.best.volume <= 100, 'объём ' + r.best.volume); // ≥1 мощности на единицу у лучшего реагента
+});
+test('осколки: требование выполнено и учтён нужный реагент (железо)', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'shards', value: 10 }, { metric: 'power', value: 50 }], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible); assert.ok(r.best.mix[D.formula.ironReagent] > 0);
+});
+test('поражение цели: смесь убивает выбранную цель на дистанции', () => {
+  const t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
+  const req = { metric: 'kill', target: t.id, dist: 1, secIn: 3, secAfter: 5, level: 'dead' };
+  const r = C.solve(D, MORTAR, false, [req], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible, 'цель ' + t.id + ' поражена');
+  const o = C.outcome(D, r.best.stats, t, 1, 3, 5); assert.ok(o.dealt >= t.dead);
+});
+test('недостижимое требование отмечается как невыполненное, а предел известен', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'blastRadius', value: 30 }], { kind: 'volume' }, OPT);
+  assert.strictEqual(r.best.feasible, false);
+  const lim = C.maxAchievable(D, M15, false, 'blastRadius', OPT);
+  assert.ok(lim.value > 8 && lim.value < 30);
+});
+test('гаситель уменьшает достижимый радиус', () => {
+  const a = C.maxAchievable(D, M15, false, 'blastRadius', OPT).value, b = C.maxAchievable(D, M15, true, 'blastRadius', OPT).value;
+  assert.ok(b < a);
+});
+test('исключённый реагент не используется', () => {
+  const r = C.solve(D, M15, false, [], { kind: 'max', metric: 'power' }, Object.assign({ exclude: new Set(['RMCOctogen']) }, OPT));
+  assert.ok(!('RMCOctogen' in r.best.mix));
+});
+console.log('\nПройдено тестов: ' + passed);

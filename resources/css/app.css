@@ -290,3 +290,14 @@ body.drawer-open { overflow: hidden; }
 .my-row { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
 .my-actions { display: flex; gap: var(--sp-2); align-items: center; }
 .my-actions form { margin: 0; }
+
+/* Подбор под желаемый эффект */
+.ord-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin: var(--sp-2) 0; }
+.goal-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; border-top: 1px solid var(--line); }
+.goal-row select, .goal-row input { margin: 0; }
+.ord-inline { display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); }
+.ord-inline input { width: 84px; }
+.ord-details { flex-basis: 100%; }
+.ord-details summary { cursor: pointer; color: var(--cyan); }
+.ord-excl { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; margin-top: var(--sp-2); }
+.ord-note { font-size: var(--fs-xs); }

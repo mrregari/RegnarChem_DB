@@ -23,6 +23,7 @@
 
   let D = null;
   const S = { casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
+    goal: { reqs: [], obj: { kind: 'volume' }, maxSteps: 4, exclude: new Set(), result: null, compare: null, busy: false },
     sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
 
   const name = id => (D.names && D.names[id]) || id;
@@ -48,6 +49,7 @@
     clampMix();
     app.innerHTML = layout(fillable);
     bind();
+    bindGoal();
     bindSurfaceMouse();
     renderAll();
   }
@@ -57,6 +59,14 @@
     const ids = Object.keys(D.reagents).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
     const metrics = Object.keys(C.METRICS);
     return `
+<section class="panel ord-panel" id="ord-goal"><h2>Подбор под желаемый эффект</h2>
+  <p class="muted">Укажите, что нужно получить, а система подберёт смесь для выбранного корпуса. Расчёт идёт по тем же формулам, что и сборщик ниже.</p>
+  <div id="goal-presets" class="ord-chips"></div>
+  <div id="goal-reqs"></div>
+  <div class="ord-controls" id="goal-controls"></div>
+  <div id="goal-result"></div>
+</section>
+
 <section class="panel ord-panel"><h2>Сборщик смеси</h2>
   <div class="ord-controls">
     <label>Корпус<select id="ord-casing">${opt(fillable, S.casing, k => CASING_RU[k] || k)}</select></label>
@@ -141,7 +151,171 @@
 
   function renderAll() {
     $('#ord-casing').value = S.casing;
-    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes();
+    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoal();
+  }
+
+  // ─────────── подбор под желаемый эффект ───────────
+  const GOAL_DEFAULTS = { power: 100, blastRadius: 6, epicenter: 200, shards: 10, fireIntensity: 10, fireDuration: 10, reach: 3, falloff: 40 };
+  const OBJ_LABEL = { volume: 'Минимум реагентов (объём)', effort: 'Минимум трудоёмкости синтеза' };
+
+  function presets() {
+    const c = casing(), t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
+    return [
+      { label: 'Максимальный радиус волны', reqs: [], obj: { kind: 'max', metric: 'blastRadius' } },
+      { label: 'Максимальная мощность', reqs: [], obj: { kind: 'max', metric: 'power' } },
+      { label: 'Радиус не меньше 6, дёшево', reqs: [{ metric: 'blastRadius', value: 6 }], obj: { kind: 'volume' } },
+      { label: 'Убить цель на дистанции', reqs: [{ metric: 'kill', target: t.id, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }], obj: { kind: 'volume' } },
+      { label: 'Огонь на потолке корпуса, дёшево', reqs: [{ metric: 'fireIntensity', value: c.fi[1] }, { metric: 'fireDuration', value: c.fd[1] }, { metric: 'reach', value: c.fr[1] }], obj: { kind: 'volume' } },
+      { label: 'Максимум осколков, дёшево', reqs: [{ metric: 'shards', value: c.shards }, { metric: 'power', value: 1 }], obj: { kind: 'volume' } },
+    ];
+  }
+
+  function reqRow(r, i) {
+    const metrics = Object.keys(C.REQ).concat(['kill']);
+    const mopt = metrics.map(k => `<option value="${k}"${k === r.metric ? ' selected' : ''}>${esc(k === 'kill' ? 'Поражение цели' : C.REQ[k].label)}</option>`).join('');
+    let body;
+    if (r.metric === 'kill') {
+      const topt = D.targets.map(t => `<option value="${esc(t.id)}"${t.id === r.target ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+      body = `<select data-f="target" aria-label="Цель">${topt}</select>
+        <label class="ord-inline">на дистанции <input type="number" data-f="dist" min="0" max="30" step="0.5" value="${r.dist}"> кл.</label>
+        <label class="ord-inline">в огне <input type="number" data-f="secIn" min="0" max="60" step="1" value="${r.secIn}"> с</label>
+        <label class="ord-inline">горит после <input type="number" data-f="secAfter" min="0" max="60" step="1" value="${r.secAfter}"> с</label>
+        <select data-f="level" aria-label="Уровень"><option value="dead"${r.level === 'dead' ? ' selected' : ''}>до смерти</option><option value="crit"${r.level === 'crit' ? ' selected' : ''}>до крита</option></select>`;
+    } else {
+      body = `<label class="ord-inline">${C.REQ[r.metric].dir === 'min' ? 'не меньше' : 'не больше'} <input type="number" data-f="value" step="any" value="${r.value}"></label>`;
+    }
+    return `<div class="goal-row" data-i="${i}"><select data-f="metric" aria-label="Показатель">${mopt}</select>${body}<button type="button" class="button button-outline button-small" data-goal-remove="${i}" aria-label="Убрать требование">✕</button></div>`;
+  }
+
+  function renderGoal() {
+    const g = S.goal;
+    $('#goal-presets').innerHTML = '<span class="muted">Быстрый выбор:</span> ' + presets().map((p, i) => `<button type="button" class="button button-outline button-small" data-goal-preset="${i}">${esc(p.label)}</button>`).join(' ');
+    $('#goal-reqs').innerHTML = g.reqs.length ? g.reqs.map(reqRow).join('') : '<p class="muted">Требований нет: система просто найдёт максимум выбранного показателя.</p>';
+    const metrics = Object.keys(C.REQ);
+    const objSel = ['volume', 'effort'].map(k => `<option value="${k}"${g.obj.kind === k ? ' selected' : ''}>${OBJ_LABEL[k]}</option>`).join('')
+      + metrics.map(m => `<option value="max:${m}"${g.obj.kind === 'max' && g.obj.metric === m ? ' selected' : ''}>Максимум: ${esc(C.REQ[m].label.replace(' (не больше)', ''))}</option>`).join('');
+    const stepSel = [['', 'любая цепочка'], ['0', 'только базовые, без синтеза'], ['2', 'до 2 шагов'], ['4', 'до 4 шагов (как АНФО)'], ['6', 'до 6 шагов']]
+      .map(([v, l]) => `<option value="${v}"${String(g.maxSteps == null ? '' : g.maxSteps) === v ? ' selected' : ''}>${l}</option>`).join('');
+    const ids = Object.keys(D.reagents).filter(k => D.reagents[k].obtainable === true).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
+    $('#goal-controls').innerHTML = `
+      <label>Добавить требование<select id="goal-add"><option value="">— выбрать —</option>${Object.keys(C.REQ).map(k => `<option value="${k}">${esc(C.REQ[k].label)}</option>`).join('')}<option value="kill">Поражение цели</option></select></label>
+      <label>Цель подбора<select id="goal-obj">${objSel}</select></label>
+      <label>Сложность получения<select id="goal-steps">${stepSel}</select></label>
+      <details class="ord-details"><summary>Исключить реагенты${g.exclude.size ? ' (' + g.exclude.size + ')' : ''}</summary><div class="ord-excl">${ids.map(k => `<label class="ord-check"><input type="checkbox" data-goal-excl="${esc(k)}"${g.exclude.has(k) ? ' checked' : ''}> ${esc(name(k))}</label>`).join('')}</div></details>
+      <button type="button" class="button" id="goal-run"${g.busy ? ' disabled' : ''}>${g.busy ? 'Идёт подбор…' : 'Подобрать смесь'}</button>
+      <button type="button" class="button button-outline" id="goal-compare"${g.busy ? ' disabled' : ''}>Подобрать корпус</button>`;
+    renderGoalResult();
+  }
+
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const goalOpts = () => ({ budgetMs: 450, exclude: S.goal.exclude, maxSteps: S.goal.maxSteps == null ? undefined : S.goal.maxSteps });
+
+  function newReq(metric) {
+    return metric === 'kill' ? { metric, target: S.target, dist: 2, secIn: 3, secAfter: 5, level: 'dead' } : { metric, value: GOAL_DEFAULTS[metric] };
+  }
+
+  function bindGoal() {
+    const root = $('#ord-goal');
+    root.addEventListener('click', e => {
+      const g = S.goal;
+      const p = e.target.closest('[data-goal-preset]');
+      if (p) { const pr = presets()[+p.dataset.goalPreset]; g.reqs = JSON.parse(JSON.stringify(pr.reqs)); g.obj = Object.assign({}, pr.obj); g.result = null; renderGoal(); runGoal(); return; }
+      const rm = e.target.closest('[data-goal-remove]');
+      if (rm) { g.reqs.splice(+rm.dataset.goalRemove, 1); g.result = null; renderGoal(); return; }
+      if (e.target.closest('#goal-run')) { runGoal(); return; }
+      if (e.target.closest('#goal-compare')) { runCompare(); return; }
+      const ap = e.target.closest('[data-goal-apply]');
+      if (ap) { const src = ap.dataset.goalApply.split(':'); applyMix(src[0] === 'cmp' ? g.compare[+src[1]] : (src[1] === '0' ? g.result.best : g.result.alternatives[+src[1] - 1])); }
+    });
+    root.addEventListener('change', e => {
+      const g = S.goal, t = e.target;
+      if (t.id === 'goal-add') { if (t.value) { g.reqs.push(newReq(t.value)); g.result = null; renderGoal(); } return; }
+      if (t.id === 'goal-obj') { g.obj = t.value.startsWith('max:') ? { kind: 'max', metric: t.value.slice(4) } : { kind: t.value }; return; }
+      if (t.id === 'goal-steps') { g.maxSteps = t.value === '' ? null : parseInt(t.value, 10); return; }
+      if (t.dataset.goalExcl !== undefined) { t.checked ? g.exclude.add(t.dataset.goalExcl) : g.exclude.delete(t.dataset.goalExcl); return; }
+      const row = t.closest('.goal-row'); if (!row || !t.dataset.f) return;
+      const r = g.reqs[+row.dataset.i], f = t.dataset.f;
+      if (f === 'metric') { g.reqs[+row.dataset.i] = newReq(t.value); renderGoal(); return; }
+      r[f] = ['value', 'dist', 'secIn', 'secAfter'].includes(f) ? (parseFloat(t.value) || 0) : t.value;
+      g.result = null; renderGoalResult();
+    });
+  }
+
+  async function runGoal() {
+    const g = S.goal; g.busy = true; g.compare = null; renderGoal(); await tick();
+    const reqs = g.reqs.map(r => Object.assign({}, r));
+    const res = C.solve(D, casing(), S.damp, reqs, g.obj, goalOpts());
+    res.limits = [];
+    if (res.best && !res.best.feasible) {
+      for (const r of reqs) if (r.metric !== 'kill' && C.REQ[r.metric].dir === 'min') {
+        const lim = C.maxAchievable(D, casing(), S.damp, r.metric, goalOpts()); if (lim) res.limits.push({ metric: r.metric, value: lim.value });
+      }
+    }
+    g.result = res; g.busy = false; renderGoal();
+  }
+
+  async function runCompare() {
+    const g = S.goal; g.busy = true; g.result = null; g.compare = []; renderGoal();
+    const keep = S.casing, rows = [];
+    for (const id of C.fillableCasings(D)) {
+      await tick();
+      const c = D.casings[id], res = C.solve(D, c, S.damp, g.reqs.map(r => Object.assign({}, r)), g.obj, Object.assign(goalOpts(), { budgetMs: 250 }));
+      if (res.best) rows.push({ casingId: id, best: res.best, feasible: res.best.feasible });
+    }
+    S.casing = keep;
+    g.compare = rows; g.busy = false; renderGoal();
+  }
+
+  function applyMix(item) {
+    if (!item) return;
+    if (item.casingId) { S.casing = item.casingId; }
+    S.mix = Object.assign({}, item.best ? item.best.mix : item.mix);
+    S.pin = null; clampMix(); $('#sfixed').max = casing().vol; renderAll();
+    const b = $('#ord-casing'); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  function mixText(mix) { return Object.keys(mix).sort((a, b) => mix[b] - mix[a]).map(k => `${fmt(mix[k], 0)}× ${name(k)}`).join(' + '); }
+
+  function summaryCells(st) {
+    return [cell('Мощность', fmt(st.power, 0)), cell('Радиус волны', st.hasBlast ? fmt(st.blastRadius, 2) + ' кл.' : '—'), cell('Урон в эпицентре', st.hasBlast ? fmt(st.epicenter, 0) : '—'),
+      cell('Осколки', fmt(st.shards, 0)), cell('Огонь', st.fireIntensity ? `${fmt(st.fireIntensity, 0)} / ${st.reach} кл. / ${fmt(st.fireDuration, 0)} с` : '—')].join('');
+  }
+
+  function checkLine(ch) {
+    const q = ch.req, label = q.metric === 'kill' ? `Поражение цели «${(D.targets.find(t => t.id === q.target) || {}).name || q.target}» на ${q.dist} кл.` : C.REQ[q.metric].label;
+    const dir = q.metric === 'kill' ? 'не меньше' : (C.REQ[q.metric].dir === 'min' ? 'не меньше' : 'не больше');
+    return `<li class="${ch.ok ? 'effect-good' : 'effect-bad'}">${ch.ok ? '✓' : '✗'} ${esc(label)}: получено ${fmt(ch.got, 2)}, нужно ${dir} ${fmt(ch.need, 2)}</li>`;
+  }
+
+  function renderGoalResult() {
+    const g = S.goal, box = $('#goal-result');
+    if (g.busy && !g.compare) { box.innerHTML = '<p class="muted">Идёт подбор…</p>'; return; }
+    if (g.compare) {
+      if (g.busy) { box.innerHTML = '<p class="muted">Сравниваю корпуса…</p>'; return; }
+      const rows = g.compare.slice().sort((a, b) => (b.feasible - a.feasible) || (a.best.volume - b.best.volume));
+      g.compare = rows;
+      box.innerHTML = '<h3>Корпуса под задачу</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Корпус</th><th>Итог</th><th>Объём</th><th>Трудоёмкость</th><th>Состав</th><th></th></tr></thead><tbody>'
+        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || r.casingId)}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
+        + '</tbody></table></div><p class="muted">Строки отсортированы: сначала подходящие, затем по меньшему объёму смеси.</p>';
+      return;
+    }
+    const r = g.result;
+    if (!r) { box.innerHTML = ''; return; }
+    if (!r.best) { box.innerHTML = '<p class="effect-bad ord-note">Не найдено ни одного реагента, подходящего под ограничения. Ослабьте «Сложность получения» или уберите исключения.</p>'; return; }
+    const b = r.best;
+    let html = `<h3>${b.feasible ? '✓ Смесь найдена' : '✗ Все требования выполнить нельзя: ближайший вариант'}</h3>`;
+    if (b.checks.length) html += '<ul class="reagent-effects-detail">' + b.checks.map(checkLine).join('') + '</ul>';
+    html += `<div class="ord-pinhead"><b>${esc(mixText(b.mix))}</b> <button type="button" class="button" data-goal-apply="res:0">Применить в сборщик</button></div>`;
+    html += `<div class="ord-stats">${summaryCells(b.stats)}${cell('Объём', fmt(b.volume, 0) + ' / ' + fmt(casing().vol, 0))}${cell('Трудоёмкость', fmt(b.effort, 1), 'сумма: количество × сложность получения')}</div>`;
+    if (!b.feasible && r.limits && r.limits.length) {
+      html += '<p class="muted">Предел для этого корпуса: ' + r.limits.map(l => `${esc(C.REQ[l.metric].label)} — ${fmt(l.value, 2)}`).join('; ') + '. Попробуйте «Подобрать корпус».</p>';
+    }
+    if (r.alternatives.length) {
+      html += '<details class="ord-details"><summary>Другие варианты (' + r.alternatives.length + ')</summary>' + r.alternatives.map((a, i) =>
+        `<div class="my-row"><div>${a.feasible ? '✓' : '✗'} ${esc(mixText(a.mix))} <small class="muted">· объём ${fmt(a.volume, 0)}, трудоёмкость ${fmt(a.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:${i + 1}">Применить</button></div>`).join('') + '</details>';
+    }
+    html += '<p class="muted ord-note">Если несколько реагентов задают тип огня, берётся последний в списке (как в игре). Найдено за ' + Math.round(r.ms) + ' мс, проверено смесей: ' + r.evaluations + '.</p>';
+    box.innerHTML = html;
   }
 
   // ─────────── сборщик ───────────
@@ -182,6 +356,7 @@
       cell('Огонь: интенсивность', st.fireIntensity ? fmt(st.fireIntensity, 1) : '—'),
       cell('Огонь: длительность', st.fireIntensity ? fmt(st.fireDuration, 1) + ' с' : '—'),
       cell('Огонь: охват', st.fireIntensity ? st.reach + ' кл.' + (st.star ? ' ✶' : '') : '—', st.star ? 'огненная звезда' : ''),
+      cell('Трудоёмкость', fmt(Object.keys(S.mix).reduce((a, k) => a + S.mix[k] * (D.reagents[k].effort || 0), 0), 1), 'количество × сложность получения'),
       cell('Цвет пламени', st.flame ? `<span class="ord-swatch" style="background:${esc(st.flame)}"></span> ${esc(st.flame)}` : '—'),
     ].join('');
     const w = [];
