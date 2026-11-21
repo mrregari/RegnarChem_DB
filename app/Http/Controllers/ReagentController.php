@@ -90,28 +90,6 @@ class ReagentController extends Controller
         return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel'));
     }
 
-    public function create(): View
-    {
-        $categories = Category::where('type', 'reagent')->orderBy('name')->get();
-
-        return view('reagents.create', compact('categories'));
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'effects' => ['nullable', 'string', 'max:5000'],
-            'category_id' => ['required', Rule::exists('categories', 'id')->where('type', 'reagent')],
-        ]);
-
-        Reagent::create([...$data, 'user_id' => Auth::id(), 'status' => 'draft']);
-
-        return redirect()->route('reagents.index')->with('success', 'Химикат отправлен на модерацию.');
-    }
-
     public function show(Reagent $reagent): View
     {
         abort_unless($reagent->status === 'published' || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);

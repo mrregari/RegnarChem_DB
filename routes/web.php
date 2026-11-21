@@ -39,19 +39,10 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::middleware(['auth', 'role:user,admin'])->group(function () {
-    Route::resource('reagents', ReagentController::class)->only(['create', 'store']);
     Route::resource('loadouts', EquipmentLoadoutController::class)->only(['create', 'store']);
-    Route::get('/reactions/create', [ReactionController::class, 'create'])->name('reactions.create');
-    Route::post('/reactions', [ReactionController::class, 'store'])->name('reactions.store');
     Route::post('/comments', [CommentController::class, 'store'])->name('comments.store');
     // Личный кабинет: свои записи, редактирование и удаление
     Route::get('/my', [MyItemsController::class, 'index'])->name('my.index');
-    Route::get('/my/reagents/{reagent}/edit', [MyItemsController::class, 'editReagent'])->name('my.reagents.edit')->whereNumber('reagent');
-    Route::put('/my/reagents/{reagent}', [MyItemsController::class, 'updateReagent'])->name('my.reagents.update')->whereNumber('reagent');
-    Route::delete('/my/reagents/{reagent}', [MyItemsController::class, 'destroyReagent'])->name('my.reagents.destroy')->whereNumber('reagent');
-    Route::get('/my/reactions/{reaction}/edit', [MyItemsController::class, 'editReaction'])->name('my.reactions.edit')->whereNumber('reaction');
-    Route::put('/my/reactions/{reaction}', [MyItemsController::class, 'updateReaction'])->name('my.reactions.update')->whereNumber('reaction');
-    Route::delete('/my/reactions/{reaction}', [MyItemsController::class, 'destroyReaction'])->name('my.reactions.destroy')->whereNumber('reaction');
     Route::get('/my/loadouts/{loadout}/edit', [MyItemsController::class, 'editLoadout'])->name('my.loadouts.edit')->whereNumber('loadout');
     Route::put('/my/loadouts/{loadout}', [MyItemsController::class, 'updateLoadout'])->name('my.loadouts.update')->whereNumber('loadout');
     Route::delete('/my/loadouts/{loadout}', [MyItemsController::class, 'destroyLoadout'])->name('my.loadouts.destroy')->whereNumber('loadout');
@@ -64,11 +55,7 @@ Route::get('/loadouts/{loadout}', [EquipmentLoadoutController::class, 'show'])->
 
 Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/', [AdminController::class, 'index'])->name('index');
-    Route::post('/reagents/{reagent}/approve', [AdminController::class, 'approveReagent'])->name('reagents.approve');
-    Route::post('/reagents/{reagent}/reject', [AdminController::class, 'rejectReagent'])->name('reagents.reject');
     Route::post('/loadouts/{loadout}/approve', [AdminController::class, 'approveLoadout'])->name('loadouts.approve');
     Route::post('/loadouts/{loadout}/reject', [AdminController::class, 'rejectLoadout'])->name('loadouts.reject');
-    Route::post('/reactions/{reaction}/approve', [AdminController::class, 'approveReaction'])->name('reactions.approve');
-    Route::post('/reactions/{reaction}/reject', [AdminController::class, 'rejectReaction'])->name('reactions.reject');
     Route::post('/users/{user}/role', [AdminController::class, 'changeRole'])->name('users.role');
 });

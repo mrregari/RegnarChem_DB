@@ -30,9 +30,9 @@
     fire: { mode: 'any' }, fireI: { op: 'min', value: 30 }, fireR: { op: 'min', value: 4 }, fireD: { op: 'min', value: 30 }, shape: 'any',
     knock: { op: 'any', value: 4, seconds: 2, target: 'CMXenoWarrior' }, wall: { op: 'any', value: 3, structure: 'WallXenoResin' },
   });
-  const S = { casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
-    goal: { spec: blankSpec(), enabled: { power: false, falloff: false, blast: false, epicenter: false, shards: false, fire: false, knock: false, wall: false }, kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
-    sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
+  const S = { craft: { n: 10, what: 'all' }, casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
+  goal: { spec: blankSpec(), kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
+  sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
 
   // ─────────── русские названия (словарь с сервера; код реагента никогда не показывается) ───────────
   const pretty = id => String(id).replace(/^(RMC|CM|Xeno)+/, '').replace(/([a-zа-я0-9])([A-ZА-Я])/g, '$1 $2').trim() || String(id);
@@ -96,7 +96,7 @@
   <div id="ord-warn" class="muted"></div>
 </section>
 
-<section class="panel ord-panel"><h2>Урон по дистанции</h2>
+<section class="panel ord-panel"><h2>Урон и симуляция взрыва</h2>
   <div class="ord-controls">
     <label>Цель<select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></label>
     <label>Дистанция: <b id="ord-dist-v"></b> кл.<input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></label>
@@ -105,6 +105,19 @@
   </div>
   <div id="ord-outcome" class="ord-stats"></div>
   <canvas id="ord-chart" class="ord-canvas" height="220"></canvas>
+  <h3>Симуляция на местности</h3>
+  <canvas id="ord-sim" class="ord-canvas ord-sim" width="420" height="420"></canvas>
+  <div id="ord-sim-info" class="muted ord-note">Наведите курсор на клетку: покажу расстояние, урон взрыва и огня.</div>
+  <div id="ord-sim-legend" class="ord-legend"></div>
+</section>
+
+<section class="panel ord-panel ord-span" id="ord-craft"><h2>Древо синтеза</h2>
+  <p class="muted">Сколько реагентов и реакций нужно на партию гранат с составом из сборщика. Общие промежуточные реагенты считаются один раз, лишнее показано отдельно.</p>
+  <div class="ord-controls">
+    <label>Количество гранат<input type="number" id="craft-n" min="1" max="9999" step="1" value="10"></label>
+    <label>Что изготовить<select id="craft-what"></select></label>
+  </div>
+  <div id="craft-out"></div>
 </section>
 
 <section class="panel ord-panel"><h2>Поверхность смесей (3 реагента)</h2>
@@ -164,12 +177,14 @@
       const rec = e.target.closest('[data-recipe]');
       if (rec) { S.mix = Object.assign({}, D.recipes[+rec.dataset.recipe].mix); clampMix(); renderAll(); }
     });
-    window.addEventListener('resize', () => { renderChart(); drawSurface(); });
+    window.addEventListener('resize', () => { renderChart(); renderSim(); drawSurface(); });
+    $('#craft-n').oninput = e => { S.craft.n = Math.max(1, Math.min(9999, parseInt(e.target.value, 10) || 1)); renderCraft(true); };
+    $('#craft-what').onchange = e => { S.craft.what = e.target.value; renderCraft(true); };
   }
 
   function renderAll() {
     $('#ord-casing').value = S.casing;
-    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoalForm(); renderGoalResult();
+    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoalForm(); renderGoalResult(); renderCraft();
   }
 
   // ─────────── сборщик ───────────
@@ -212,7 +227,7 @@
 
   function renderStatsOnly() {
     renderVol(); syncRows();
-    renderStats(); renderOutcome(); renderSurface(); renderRecipes();
+    renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderCraft();
   }
 
   function cell(label, value, extra) {
@@ -248,6 +263,7 @@
       cell('Итого урона', `<span class="ord-state ord-${o.state}">${fmt(o.dealt, 0)}</span>`, `${STATE_RU[o.state]} · порог смерти ${fmt(t.dead, 0)}${t.hasCrit ? ', крит ' + fmt(t.crit, 0) : ''}`),
     ].join('');
     renderChart();
+    renderSim();
   }
 
   function renderChart() {
@@ -380,6 +396,103 @@
           + `<td>${fmt(st.power, 0)}</td><td>${st.hasBlast ? fmt(st.blastRadius, 2) : '—'}</td>`
           + `<td>${st.fireIntensity ? fmt(st.fireIntensity, 0) + '/' + st.reach + '/' + fmt(st.fireDuration, 0) + 'с' : '—'}</td></tr>`;
       }).join('') + '</tbody></table><p class="muted">Клик по строке загружает рецепт в сборщик. Рецепты из данных форка, пересчитаны с учётом гасителя.</p>';
+  }
+
+  // ─────────── симуляция на местности ───────────
+  let SIM = null;
+  const STATE_COLOR = { dead: [214, 90, 90], crit: [224, 150, 60], alive: [92, 255, 157] };
+
+  function renderSim() {
+    const cv = $('#ord-sim'); if (!cv) return;
+    const st = stats(), t = D.targets.find(x => x.id === S.target); if (!t) return;
+    const rings = [
+      st.hasBlast ? { r: st.blastRadius, color: '#ffffff', label: 'волна ' + fmt(st.blastRadius, 1) } : null,
+      (r => r > 0 ? { r, color: '#7bd6df', label: 'сбивание ' + fmt(r, 1) } : null)(C.knockdownRadius(D, st, S.goal.spec.knock.seconds, S.goal.spec.knock.target)),
+      (r => r > 0 ? { r, color: '#c9a063', label: cap(sName(S.goal.spec.wall.structure)) + ' ' + fmt(r, 1) } : null)(C.structureRadius(D, st, S.goal.spec.wall.structure)),
+    ].filter(Boolean);
+    const R = Math.max(4, Math.min(22, Math.ceil(Math.max(st.hasBlast ? st.blastRadius : 0, st.reach, ...rings.map(x => x.r)) + 1)));
+    const sim = C.simulate(D, st, t, S.secIn, S.secAfter, R);
+    const side = cv.clientWidth || 420, n = 2 * R + 1, cell = Math.max(6, Math.floor(side / n)), px = cell * n;
+    cv.width = px; cv.height = px;
+    const g = cv.getContext('2d'), flame = st.flame || '#ff8a30';
+    g.fillStyle = '#070d11'; g.fillRect(0, 0, px, px);
+    for (const c of sim.cells) {
+      const x = (c.dx + R) * cell, y = (c.dy + R) * cell;
+      if (c.dealt > 0) {
+        const col = STATE_COLOR[c.state], a = c.state === 'alive' ? 0.15 + 0.5 * Math.min(1, c.dealt / (t.hasCrit ? t.crit : t.dead)) : (c.state === 'crit' ? 0.7 : 0.85);
+        g.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${a})`; g.fillRect(x, y, cell, cell);
+      }
+      if (c.inFire) { g.fillStyle = flame + '99'; g.fillRect(x, y, cell, cell); g.strokeStyle = flame; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, cell - 1, cell - 1); }
+    }
+    g.strokeStyle = 'rgba(255,255,255,.06)'; g.lineWidth = 1;
+    for (let i = 0; i <= n; i++) { g.beginPath(); g.moveTo(i * cell + .5, 0); g.lineTo(i * cell + .5, px); g.stroke(); g.beginPath(); g.moveTo(0, i * cell + .5); g.lineTo(px, i * cell + .5); g.stroke(); }
+    const mid = (R + 0.5) * cell;
+    g.font = '11px monospace'; g.setLineDash([5, 4]); g.lineWidth = 1.5;
+    rings.forEach((rg, i) => { g.strokeStyle = rg.color; g.beginPath(); g.arc(mid, mid, rg.r * cell, 0, Math.PI * 2); g.stroke(); g.fillStyle = rg.color; g.fillText(rg.label, 6, 14 + i * 13); });
+    g.setLineDash([]); g.fillStyle = '#fff'; g.beginPath(); g.arc(mid, mid, Math.max(2, cell / 4), 0, 7); g.fill();
+    SIM = { sim, cell, R, t, st };
+    const cnt = sim.stateCount;
+    $('#ord-sim-legend').innerHTML = [
+      ['rgb(92,255,157)', 'урон ниже крита'], ['rgb(224,150,60)', `крит: ${cnt.crit} кл.`], ['rgb(214,90,90)', `смерть: ${cnt.dead} кл.`], [flame, `огонь: ${sim.fireCount} кл.${st.star ? ' (звезда, схема)' : (st.fireIntensity ? ' (ромб)' : '')}`],
+    ].map(([c, l]) => `<span><i style="background:${esc(c)}"></i>${esc(l)}</span>`).join('') + `<span class="muted">цель: ${esc(tName(t.id))}; в огне ${S.secIn} с, горит после ${S.secAfter} с; открытая местность</span>`;
+    if (!cv.dataset.bound) {
+      cv.dataset.bound = '1';
+      cv.addEventListener('mousemove', e => {
+        if (!SIM) return;
+        const r = cv.getBoundingClientRect(), k = cv.width / r.width;
+        const dx = Math.floor((e.clientX - r.left) * k / SIM.cell) - SIM.R, dy = Math.floor((e.clientY - r.top) * k / SIM.cell) - SIM.R;
+        const c = SIM.sim.cells.find(x => x.dx === dx && x.dy === dy);
+        if (c) $('#ord-sim-info').textContent = `Клетка (${dx}; ${dy}), расстояние ${fmt(c.d, 1)}: взрыв ${fmt(c.blast, 0)}${c.inFire ? ', огонь ' + fmt(c.fire, 0) : ''}, всего ${fmt(c.dealt, 0)} из ${fmt(SIM.t.dead, 0)}${SIM.t.hasCrit ? ' (крит ' + fmt(SIM.t.crit, 0) + ')' : ''}: ${STATE_RU[c.state]}`;
+      });
+    }
+  }
+
+  // ─────────── древо синтеза ───────────
+  const cname = id => (D.craft && D.craft.names && D.craft.names[id]) || name(id);
+  const qty = n => Math.round(n).toLocaleString('ru-RU');
+  const MIXER_RU = { Stir: 'перемешивание', Centrifuge: 'центрифуга', Electrolysis: 'электролиз' };
+
+  function treeNode(n, depth) {
+    const nm = esc(cname(n.id));
+    if (n.base) {
+      const tag = n.unknown ? 'рецепт в данных не найден' : (n.dispenser ? 'из раздатчика' : 'базовый реагент');
+      return `<li class="ord-leaf"><b>${nm}</b> — ${qty(n.need)} ед. <small class="muted">${tag}</small></li>`;
+    }
+    const ex = [`${qty(n.batches)}× реакция → ${qty(n.produced)} ед.${n.surplus > 0 ? ', лишних ' + qty(n.surplus) : ''}`];
+    if (n.minTemp != null) ex.push('температура от ' + qty(n.minTemp) + ' К');
+    if (n.maxTemp != null) ex.push('температура до ' + qty(n.maxTemp) + ' К');
+    if (n.cat) ex.push('катализатор: ' + Object.keys(n.cat).map(k => cname(k) + (n.cat[k] > 1 ? ' ×' + n.cat[k] : '')).join(', '));
+    if (n.mixer) ex.push('аппарат: ' + [].concat(n.mixer).map(m => MIXER_RU[m] || m).join(', '));
+    return `<li><details${depth < 2 ? ' open' : ''}><summary><b>${nm}</b> — нужно ${qty(n.need)} ед. <small class="muted">${esc(ex.join(' · '))}</small></summary><ul class="ord-tree">${n.inputs.map(c => treeNode(c, depth + 1)).join('')}</ul></details></li>`;
+  }
+
+  function renderCraft(keepSelect) {
+    const box = $('#craft-out'); if (!box) return;
+    const ids = Object.keys(S.mix).sort((a, b) => S.mix[b] - S.mix[a]);
+    if (!keepSelect) {
+      if (S.craft.what !== 'all' && !(S.craft.what in S.mix)) S.craft.what = 'all';
+      $('#craft-what').innerHTML = '<option value="all">Вся смесь из сборщика</option>' + ids.map(k => `<option value="${esc(k)}"${S.craft.what === k ? ' selected' : ''}>${esc(name(k))}</option>`).join('');
+      $('#craft-n').value = S.craft.n;
+    }
+    if (!D.craft) { box.innerHTML = '<p class="muted">Данные рецептов не загружены.</p>'; return; }
+    if (!ids.length) { box.innerHTML = '<p class="muted">Соберите смесь в сборщике: древо строится по её составу.</p>'; return; }
+    const n = S.craft.n, picked = S.craft.what === 'all' ? ids : [S.craft.what];
+    const demand = {}; picked.forEach(k => { demand[k] = S.mix[k] * n; });
+    const plan = C.craftPlan(D.craft, demand);
+    const word = (n % 10 === 1 && n % 100 !== 11) ? 'гранату' : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'гранаты' : 'гранат');
+    let html = `<h3>Потребность на ${qty(n)} ${word}</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Реагент</th><th>На 1 гранату</th><th>На ${qty(n)}</th></tr></thead><tbody>`
+      + picked.map(k => `<tr><td>${esc(cname(k))}</td><td>${qty(S.mix[k])} ед.</td><td><b>${qty(demand[k])} ед.</b></td></tr>`).join('') + '</tbody></table></div>';
+    html += '<h3>Как изготовить</h3><ul class="ord-tree ord-tree-root">' + picked.map(k => treeNode(C.craftTree(D.craft, k, demand[k]), 0)).join('') + '</ul>';
+    if (plan.steps.length) {
+      html += '<details class="ord-details"><summary>Общий порядок реакций (от простых к сложным), общие реагенты посчитаны вместе</summary><ol class="ord-steps">'
+        + plan.steps.map(st => `<li><b>${qty(st.batches)}× ${esc(cname(st.id))}</b>: ${Object.keys(st.inputs).map(k => `${qty(st.inputs[k])} ${esc(cname(k))}`).join(' + ')} → ${qty(st.produced)} ед.${st.surplus > 0 ? ` <small class="muted">(нужно ${qty(st.need)}, лишних ${qty(st.surplus)})</small>` : ''}</li>`).join('') + '</ol></details>';
+    }
+    const bases = Object.keys(plan.base).sort((a, b) => plan.base[b] - plan.base[a]);
+    if (bases.length) {
+      html += '<h3>Итого базовых реагентов</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Реагент</th><th>Количество</th><th>Откуда</th></tr></thead><tbody>'
+        + bases.map(k => { const b = D.craft.base[k] || {}; return `<tr><td>${esc(cname(k))}</td><td><b>${qty(plan.base[k])} ед.</b></td><td>${plan.unknown.includes(k) ? 'рецепт в данных не найден' : (b.dispenser ? 'раздатчик' : 'базовый реагент')}</td></tr>`; }).join('') + '</tbody></table></div>';
+    }
+    box.innerHTML = html;
   }
 
   // ─────────── подбор под желаемый эффект ───────────

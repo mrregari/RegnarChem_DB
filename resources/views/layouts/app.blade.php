@@ -3,8 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Каталог') // NT-TACTICAL</title>
+    <title>@yield('title', 'Каталог') // Regnar/Chemical</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="icon" href="{{ asset('favicon.ico') }}">
 </head>
 <body>
     @php
@@ -61,7 +62,7 @@
                     <p class="sidebar-copy">
                         Фильтр отдельно для раздела: {{ $sourceContextLabel }}.
                     </p>
-                    <form action="{{ route('source.update') }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
+                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
                         <label for="source-select">Текущий источник</label>
                         <select id="source-select" name="source" onchange="this.form.submit()">
                             <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>

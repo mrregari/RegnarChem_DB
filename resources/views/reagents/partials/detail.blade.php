@@ -1,7 +1,4 @@
 <section class="hero"><a href="{{ route('reagents.index') }}">← Все химикаты</a><div class="eyebrow" style="margin-top:25px">{{ $reagent->category->name }} // #{{ $reagent->id }}</div><h1 class="item-name">{{ $reagent->name }}</h1><p class="muted">@if($reagent->upstream_id) Источник: {{ $reagent->source_fork }} / {{ $reagent->upstream_id }} @else Автор: {{ $reagent->user->name }} · Статус: {{ $reagent->status }} @endif</p></section>
-@if(auth()->check() && empty($reagent->upstream_id) && (auth()->user()->isAdmin() || auth()->id() === $reagent->user_id))
-<div class="actions"><a class="button button-outline" href="{{ route('my.reagents.edit', $reagent->id) }}">Изменить</a><form method="POST" action="{{ route('my.reagents.destroy', $reagent->id) }}" onsubmit="return confirm('Удалить реагент? Связанные рецепты тоже будут удалены.')">@csrf @method('DELETE')<button class="button button-outline" type="submit">Удалить</button></form></div>
-@endif
 <div class="actions">@if(auth()->check() && auth()->user()->role !== 'guest') @if($reagent->status === 'published')<form method="POST" action="{{ route('favorites.toggle', ['reagent', $reagent->id]) }}">@csrf <button class="button button-outline" type="submit">☆ В избранное / убрать</button></form>@endif @endif <a class="button button-outline" href="{{ route('reactions.index', ['reagent' => $reagent->id]) }}">Калькулятор →</a></div>
 <section class="panel"><h2>Описание и действие</h2><p class="detail-body">{{ $reagent->description ?: 'Описание отсутствует в источнике.' }}</p>@php($fx = \App\Support\ReagentEffectPresenter::forReagent($reagent))
 @if($fx['total'] > 0 || !empty($reagent->extra_data['plantEffects']) || !empty($reagent->extra_data['effectTags']))<div class="eyebrow">ЭФФЕКТЫ / ДЕЙСТВИЕ</div>
@@ -34,7 +31,7 @@
 @if(!empty($reagent->recipe_data['mixer']))<p class="muted">Требуемый миксер: {{ implode(', ', $reagent->recipe_data['mixer']) }}</p>@endif
 </section>
 @endif
-<section class="panel"><div class="section-heading"><h2>Рецепты и различия форков</h2>@if(auth()->check() && auth()->user()->role !== 'guest') <a href="{{ route('reactions.create') }}">+ Предложить рецепт</a> @endif</div>
+<section class="panel"><div class="section-heading"><h2>Рецепты и различия форков</h2></div>
 @forelse($reagent->reactions as $reaction)
     <h3>{{ $reaction->name }}</h3><p class="muted">{{ $reaction->description }}</p>
     @php($forkState = $selectedSource ? ($reaction->fork_status[$selectedSource] ?? null) : null)

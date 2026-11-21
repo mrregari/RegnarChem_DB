@@ -418,6 +418,85 @@
     return lines;
   };
 
+
+  // ───────────────────────── древо синтеза ─────────────────────────
+  // craft: {recipes: {id: {out, in:{id:кол-во}, cat?, minTemp?, maxTemp?, mixer?, src?}}, base: {id:{dispenser, base}}, names}
+  // Количества в рецепте — на одну реакцию: из in получается out единиц продукта; катализатор не расходуется.
+
+  /** Дерево для одного реагента: сколько реакций и каких ингредиентов нужно, чтобы получить amount единиц. */
+  OrdCalc.craftTree = function (craft, id, amount, path) {
+    path = path || [];
+    const r = craft.recipes[id], node = { id, need: amount, base: !r };
+    if (!r) { const b = craft.base && craft.base[id]; node.unknown = !(b && (b.dispenser || b.base)); node.dispenser = !!(b && b.dispenser); return node; }
+    if (path.includes(id) || path.length > 14) { node.base = true; node.unknown = true; return node; }
+    node.batches = Math.ceil(amount / r.out - 1e-9);
+    node.out = r.out; node.produced = node.batches * r.out; node.surplus = node.produced - amount;
+    ['minTemp', 'maxTemp', 'mixer', 'cat', 'src'].forEach(k => { if (r[k] != null) node[k] = r[k]; });
+    node.inputs = Object.keys(r.in).map(k => OrdCalc.craftTree(craft, k, node.batches * r.in[k], path.concat(id)));
+    return node;
+  };
+
+  /**
+   * Общий план: общие промежуточные реагенты считаются один раз (партии округляются по суммарной потребности).
+   * demand: {id: нужно единиц}. Возвращает steps (от простого к сложному), base (итого базовых), unknown.
+   */
+  OrdCalc.craftPlan = function (craft, demand) {
+    const need = {}; Object.keys(demand).forEach(k => { need[k] = (need[k] || 0) + demand[k]; });
+    const order = [], seen = {};
+    const visit = id => {
+      if (seen[id]) return; seen[id] = 1;
+      const r = craft.recipes[id]; if (r) Object.keys(r.in).forEach(visit);
+      order.push(id);
+    };
+    Object.keys(demand).forEach(visit);
+    order.reverse(); // сначала продукты, потом их ингредиенты: к моменту обработки реагента вся потребность уже накоплена
+    const steps = [], base = {}, unknown = [];
+    for (const id of order) {
+      const n = need[id] || 0, r = craft.recipes[id];
+      if (!r) { base[id] = n; const b = craft.base && craft.base[id]; if (!(b && (b.dispenser || b.base))) unknown.push(id); continue; }
+      const batches = Math.ceil(n / r.out - 1e-9), inputs = {};
+      Object.keys(r.in).forEach(k => { inputs[k] = batches * r.in[k]; need[k] = (need[k] || 0) + inputs[k]; });
+      const st = { id, need: n, batches, out: r.out, produced: batches * r.out, surplus: batches * r.out - n, inputs };
+      ['minTemp', 'maxTemp', 'mixer', 'cat', 'src'].forEach(k => { if (r[k] != null) st[k] = r[k]; });
+      steps.push(st);
+    }
+    steps.reverse();
+    return { steps, base, unknown, need };
+  };
+
+
+  // ───────────────────────── симуляция на местности ─────────────────────────
+  /** Клетки, охваченные огнём: ромб (|dx|+|dy| ≤ r) или схематичная «звезда» из 8 лучей длиной r. */
+  OrdCalc.fireTiles = function (st) {
+    const set = new Set();
+    if (!(st.fireIntensity > 0)) return set;
+    const r = Math.floor(st.reach);
+    if (st.star) {
+      for (let k = 0; k <= r; k++) for (const [sx, sy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) set.add((k * sx) + ',' + (k * sy));
+    } else {
+      for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) if (Math.abs(dx) + Math.abs(dy) <= r) set.add(dx + ',' + dy);
+    }
+    return set;
+  };
+
+  /**
+   * Карта урона вокруг боеприпаса на открытой местности (без стен): расстояние считается между центрами клеток по прямой.
+   * Возвращает {R, cells:[{dx,dy,d,blast,fire,dealt,state,inFire}], fireCount, stateCount}.
+   */
+  OrdCalc.simulate = function (D, st, target, secIn, secAfter, R) {
+    const fire = OrdCalc.fireTiles(st), cells = [], count = { alive: 0, crit: 0, dead: 0 };
+    for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) {
+      const d = Math.hypot(dx, dy), inFire = fire.has(dx + ',' + dy);
+      const blast = OrdCalc.blastAt(D, st, d) * target.coefficient;
+      const f = inFire ? OrdCalc.fire(D, st, target, 0, secIn, secAfter) : { total: 0 };
+      const dealt = blast + f.total;
+      const state = dealt >= target.dead ? 'dead' : (target.hasCrit && dealt >= target.crit) ? 'crit' : 'alive';
+      if (dealt > 0) count[state]++;
+      cells.push({ dx, dy, d, blast, fire: f.total, dealt, state, inFire });
+    }
+    return { R, cells, fireCount: fire.size, stateCount: count };
+  };
+
   if (typeof module !== 'undefined' && module.exports) { module.exports = OrdCalc; }
   root.OrdCalc = OrdCalc;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -22,12 +22,12 @@ class ToolsController extends Controller
         $reagents = $this->baseReagents($request)->with('category')
             ->where(function ($query) {
                 $query->whereHas('category', fn ($c) => $c->where('name', 'like', '%botany%'))
-                    ->orWhere('extra_data', 'like', '%"plantEffects":[{%')
+                    ->orWhereJsonLength('extra_data->plantEffects', '>', 0)
                     ->orWhere('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
                     ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
                     ->orWhere('description', 'like', '%растен%');
             })
-            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")->orWhere('extra_data', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")->orWhereRaw(\App\Support\Db::text('extra_data').' LIKE ?', ["%{$q}%"])))
             ->orderBy('name')->paginate(24)->withQueryString();
         return view('tools.botany', compact('reagents', 'q'));
     }
@@ -98,7 +98,12 @@ class ToolsController extends Controller
             return json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR);
         });
 
+        $craft = \Illuminate\Support\Facades\Cache::remember('ordnance_craft_v1', 3600, function () {
+            return json_decode(file_get_contents(resource_path('data/ordnance/recipes_stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        });
+
         return response()->json($data + [
+            'craft' => $craft,
             'names' => array_merge($names, $dict['reagents'] ?? []),
             'targetNames' => $dict['targets'] ?? [],
             'structureNames' => $dict['structures'] ?? [],

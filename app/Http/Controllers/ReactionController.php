@@ -37,40 +37,4 @@ class ReactionController extends Controller
 
         return view('reactions.index', compact('reagents', 'selected', 'reaction', 'quantity', 'ingredients'));
     }
-
-    public function create(): View
-    {
-        $source = ForkContext::selected(request());
-        $reagents = Reagent::where('status', 'published')->visibleInFork($source)->orderBy('name')->get();
-
-        return view('reactions.create', compact('reagents'));
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        if (is_array($request->input('ingredients'))) {
-            $request->merge(['ingredients' => array_filter($request->input('ingredients'), fn ($value) => $value !== null && $value !== '')]);
-        }
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'result_reagent_id' => ['required', Rule::exists('reagents', 'id')->where('status', 'published')],
-            'ingredients' => ['required', 'array', 'min:1', 'max:20'],
-            'ingredients.*' => ['required', 'numeric', 'gt:0', 'max:10000'],
-        ]);
-
-        $ids = array_keys($data['ingredients']);
-        $selectedSource = ForkContext::selected($request);
-        if ($selectedSource && Reagent::where('status', 'published')->visibleInFork($selectedSource)->where('id', $data['result_reagent_id'])->doesntExist()) {
-            return back()->withErrors(['result_reagent_id' => 'Результат должен принадлежать выбранному форку.'])->withInput();
-        }
-        if (collect($ids)->contains(fn ($id) => ! ctype_digit((string) $id) || (string) (int) $id !== (string) $id || (int) $id < 1)
-            || count($ids) !== Reagent::where('status', 'published')->visibleInFork(ForkContext::selected($request))->whereIn('id', $ids)->count()) {
-            return back()->withErrors(['ingredients' => 'Выберите только опубликованные ингредиенты.'])->withInput();
-        }
-
-        Reaction::create([...$data, 'user_id' => $request->user()->id, 'status' => 'draft']);
-
-        return redirect()->route('reactions.index')->with('success', 'Рецепт отправлен на модерацию.');
-    }
 }
