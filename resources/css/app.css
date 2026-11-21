@@ -111,7 +111,7 @@ textarea { min-height: 120px; resize: vertical; }
 @media(max-width: 480px) { .fork-grid { grid-template-columns: 1fr; } .fork-card { min-height: 112px; } }
 
 /* Persistent fork selector and tools rail */
-.app-layout { display:grid; grid-template-columns:minmax(0,1fr) 286px; gap:24px; align-items:start; padding-top:10px; }
+.app-layout { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:24px; align-items:start; padding-top:10px; }
 .page-content { min-width:0; }
 .source-sidebar { position:sticky; top:16px; border:1px solid var(--line); border-top:2px solid var(--green); background:linear-gradient(165deg,#132027,#0b1419 70%); padding:17px; margin-top:24px; box-shadow:0 14px 35px #0003; }
 .source-sidebar h2 { margin:5px 0 8px; font-size: var(--fs-md); }
@@ -301,3 +301,52 @@ body.drawer-open { overflow: hidden; }
 .ord-details summary { cursor: pointer; color: var(--cyan); }
 .ord-excl { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 4px; margin-top: var(--sp-2); }
 .ord-note { font-size: var(--fs-xs); }
+
+/* ===== Взрывное дело: плиточная раскладка и форма цели ===== */
+.ord-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: var(--sp-3); align-items: start; }
+.ord-grid > .panel { margin: 0; min-width: 0; }
+.ord-span { grid-column: 1 / -1; }
+.ord-stats { grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); }
+.goal-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2); margin: var(--sp-2) 0; }
+.goal-tile { display: flex; flex-direction: column; gap: 6px; padding: var(--sp-2); border: 1px solid var(--line); border-left: 3px solid #4a7a80; background: rgba(255,255,255,.025); }
+.goal-tile.is-set { border-left-color: var(--green); background: rgba(166,224,115,.07); }
+.goal-tile small { text-transform: uppercase; letter-spacing: .05em; color: #8fb0b0; font-size: var(--fs-xs); }
+.goal-tile em { font-style: normal; font-size: var(--fs-xs); color: #7f9a9a; }
+.goal-tile select, .goal-tile input { margin: 0; }
+.goal-ctl { display: flex; gap: 6px; }
+.goal-ctl select { flex: 1 1 auto; min-width: 0; }
+.goal-ctl input { flex: 0 0 84px; width: 84px; }
+.goal-sub { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.goal-sub > span { color: #8fb0b0; white-space: nowrap; }
+.goal-sub select, .goal-sub input { max-width: 150px; }
+.goal-sub .goal-ctl { flex: 1; }
+.goal-tile-toggle { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; margin: 0; cursor: pointer;}
+.goal-tile-toggle small { order: 1; flex: 1 1 auto; min-width: 0; text-transform: none; letter-spacing: 0; line-height: 1.35;}
+.goal-tile-toggle input[type="checkbox"] { order: 2; flex: 0 0 auto; width: 16px; height: 16px; margin: 0; padding: 0; accent-color: var(--green);}
+.ord-chips { display: flex; align-items: center; gap: 6px; margin: 6px 0 10px;}
+.goal-presets-label { flex: 0 0 auto; margin: 0; font-size: var(--fs-xs); color: var(--muted, #8fa3a3); text-transform: none; letter-spacing: 0;}
+.goal-preset-select { flex: 1 1 auto; min-width: 0; width: 1%; max-width: 340px; min-height: 28px; height: 28px; margin: 0; padding: 2px 24px 2px 7px; font-size: var(--fs-sm);}
+.goal-preset-apply { flex: 0 0 auto; min-height: 28px; height: 28px; padding: 3px 8px; font-size: var(--fs-xs); white-space: nowrap;}
+@media (max-width: 480px) { .ord-chips { gap: 5px; } .goal-presets-label { font-size: 11px; } .goal-preset-select { font-size: 12px; } .goal-preset-apply { padding-inline: 7px; }}
+
+/* Ползунки реагентов: видимая заливка до текущего значения (максимум = количество + свободное место) */
+.ord-row input[type=range] { -webkit-appearance: none; appearance: none; height: 10px; padding: 0; border: 1px solid var(--line); border-radius: 2px; background: linear-gradient(to right, var(--green) var(--p, 0%), #1c3037 var(--p, 0%)); }
+.ord-row input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 18px; border: 1px solid #0b1318; border-radius: 2px; background: #d4e6e6; cursor: pointer; }
+.ord-row input[type=range]::-moz-range-thumb { width: 12px; height: 18px; border: 1px solid #0b1318; border-radius: 2px; background: #d4e6e6; cursor: pointer; }
+.ord-row input[type=range]::-moz-range-track { background: transparent; }
+
+
+/* Крутые анимации */
+
+
+/* NT / TACTICAL — dark violet-blue theme */
+
+body { position:relative; isolation:isolate; background:radial-gradient(ellipse at 15% 10%,#171326 0%,transparent 48%),radial-gradient(ellipse at 85% 90%,#101b30 0%,transparent 50%),#0b0e16; color:#d5dbea; }
+body::before { content:""; position:fixed; inset:-100px; z-index:-1; pointer-events:none; background:repeating-linear-gradient(135deg,transparent 0,transparent 13px,#442244 14px,#442244 16px,transparent 17px,transparent 30px); opacity:.9; animation:tactical-lines 50s linear infinite; }
+body::after { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; background:radial-gradient(ellipse at center,transparent 30%,rgba(5,7,14,.42) 100%); }
+@keyframes tactical-lines { from { background-position:0 0; } to { background-position:120px 120px; } }
+.card, .panel, .tool-section { background:#151c29; border-color:#29364d; }
+h1, h2, h3, strong { color:#e0e6f2; }
+p, .muted, .sidebar-copy { color:#929fb7; }
+a[aria-current="page"], .active { color:#83dba0; }
+@media (prefers-reduced-motion:reduce) { body::before { animation:none; } }

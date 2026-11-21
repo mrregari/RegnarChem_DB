@@ -93,7 +93,16 @@ class ToolsController extends Controller
         $names = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
             ->orderByRaw("CASE WHEN source_fork LIKE '%stories%' OR source_fork LIKE '%marine%' THEN 1 ELSE 0 END")
             ->orderBy('id')->pluck('name', 'upstream_id')->all();
-        return response()->json($data + ['names' => $names]);
+        // Словарь русских названий (resources/data/ordnance/names_ru.json) важнее названий из базы.
+        $dict = \Illuminate\Support\Facades\Cache::remember('ordnance_names_ru_v1', 3600, function () {
+            return json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR);
+        });
+
+        return response()->json($data + [
+            'names' => array_merge($names, $dict['reagents'] ?? []),
+            'targetNames' => $dict['targets'] ?? [],
+            'structureNames' => $dict['structures'] ?? [],
+        ]);
     }
 
     public function ordnance(Request $request): View

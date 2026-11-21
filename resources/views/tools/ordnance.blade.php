@@ -8,7 +8,6 @@
 <details class="panel ord-planner"><summary><b>Дерево синтеза реагента</b> — список реагентов и план варки</summary>
 @include('tools.partials.ordnance-planner')
 </details>
-<p class="muted ord-credit">Данные Ordnance: <a href="https://github.com/MikameO/space-station-recipes" rel="noopener">MikameO/space-station-recipes</a> (GPL-3.0), извлечены из кода форка. Расчёты в этом проекте реализованы заново.</p>
 <script src="{{ asset('js/ordnance.js') }}"></script>
 <script src="{{ asset('js/ordnance-ui.js') }}"></script>
 @endsection

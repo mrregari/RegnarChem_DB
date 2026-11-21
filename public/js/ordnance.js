@@ -117,14 +117,54 @@
   // Показатели линейны по количествам реагентов (кроме радиуса волны и урона по цели), поэтому работает
   // многостартовый спуск по целым количествам с обменами между реагентами и уменьшением шага.
   OrdCalc.REQ = {
-    power: { label: 'Мощность', dir: 'min', get: s => s.power },
-    blastRadius: { label: 'Радиус волны, кл.', dir: 'min', get: s => (s.hasBlast ? s.blastRadius : 0) },
-    epicenter: { label: 'Урон в эпицентре', dir: 'min', get: s => (s.hasBlast ? s.epicenter : 0) },
-    shards: { label: 'Осколки', dir: 'min', get: s => s.shards },
-    fireIntensity: { label: 'Интенсивность огня', dir: 'min', get: s => s.fireIntensity },
-    fireDuration: { label: 'Длительность горения, с', dir: 'min', get: s => s.fireDuration },
-    reach: { label: 'Охват огня, кл.', dir: 'min', get: s => s.reach },
-    falloff: { label: 'Спад (не больше)', dir: 'max', get: s => s.falloff },
+    power: { label: 'Мощность', dir: 'min', tol: 1, get: s => s.power },
+    falloff: { label: 'Спад', dir: 'max', tol: 1, get: s => s.falloff },
+    blastRadius: { label: 'Радиус волны, кл.', dir: 'min', tol: 0.05, get: s => (s.hasBlast ? s.blastRadius : 0) },
+    epicenter: { label: 'Урон в эпицентре', dir: 'min', tol: 2, get: s => s.epicenter },
+    shards: { label: 'Осколки', dir: 'min', tol: 0.5, get: s => s.shards },
+    fireIntensity: { label: 'Интенсивность огня', dir: 'min', tol: 0.5, get: s => s.fireIntensity },
+    reach: { label: 'Охват огня, кл.', dir: 'min', tol: 0.5, get: s => s.reach },
+    fireDuration: { label: 'Длительность горения, с', dir: 'min', tol: 0.5, get: s => s.fireDuration },
+    knockdown: { label: 'Сбивание с ног, радиус (кл.)', dir: 'min', tol: 0.05, get: (s, D, r) => OrdCalc.knockdownRadius(D, s, (r && r.seconds) || D.formula.knockdownSeconds, (r && r.target) || D.formula.knockdownRef) },
+    wall: { label: 'Разрушение конструкции, радиус (кл.)', dir: 'min', tol: 0.05, get: (s, D, r) => OrdCalc.structureRadius(D, s, (r && r.structure) || D.formula.wallRef) },
+  };
+
+  // ── сбивание с ног и разрушение конструкций ──
+  function roundHalfEven(x) { const r = Math.round(x); return (Math.abs(x % 1) === 0.5 && r % 2 !== 0) ? r - 1 : r; }
+
+  /** Расстояние, до которого взрыв ещё наносит «сырой» урон raw (до множителя цели). */
+  OrdCalc.radiusWhere = function (D, st, raw) {
+    const F = D.formula;
+    if (st.power <= 0 || st.falloff <= 0) return 0;
+    const top = st.power / F.intensityDivisor, need = raw / F.damagePerIntensity;
+    if (top < need) return 0;
+    return (top - need) / Math.max(st.falloff / F.intensityDivisor, F.minSlope);
+  };
+
+  /** Сколько секунд цель лежит после удара силой dealt (уже умноженной на коэффициент цели). */
+  OrdCalc.knockSeconds = function (D, dealt, target) {
+    const F = D.formula;
+    if (!(F.stunScale > 0)) return 0;
+    const factor = Math.min(F.stunCap, roundHalfEven(dealt * F.stunScale) / 2);
+    if (factor > 0 && target.weak) return factor / F.stunWeakDivisor;
+    if (factor > F.stunStrongGate) return factor / F.stunStrongDivisor;
+    return 0;
+  };
+
+  /** До какой дистанции цель лежит не меньше seconds секунд (0 — вообще не сбивает). */
+  OrdCalc.knockdownRadius = function (D, st, seconds, targetId) {
+    const F = D.formula, t = D.targets.find(x => x.id === targetId) || D.targets.find(x => x.id === F.knockdownRef);
+    if (!t || !(F.stunScale > 0)) return 0;
+    let n;
+    if (t.weak) n = Math.ceil(seconds * F.stunWeakDivisor * 2 - 1e-9);
+    else n = Math.max(Math.ceil(seconds * F.stunStrongDivisor * 2 - 1e-9), Math.floor(F.stunStrongGate * 2) + 1);
+    if (n / 2 > F.stunCap) return 0;
+    return OrdCalc.radiusWhere(D, st, (n - 0.5) / F.stunScale / t.coefficient);
+  };
+
+  OrdCalc.structureRadius = function (D, st, id) {
+    const s = (D.structures || []).find(x => x.id === id);
+    return s ? OrdCalc.radiusWhere(D, st, s.hp / s.coefficient) : 0;
   };
 
   const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -142,17 +182,27 @@
       const got = OrdCalc.outcome(D, st, t, req.dist || 0, req.secIn || 0, req.secAfter || 0).dealt;
       return { got, need, ok: got >= need, rel: Math.max(0, (need - got) / need) };
     }
+    if (req.metric === 'shape') {
+      const got = st.star ? 'star' : 'diamond', ok = got === req.value;
+      return { got, need: req.value, ok, rel: ok ? 0 : 1 };
+    }
     const spec = OrdCalc.REQ[req.metric];
-    const got = spec.get(st);
-    if (spec.dir === 'min') return { got, need: req.value, ok: got >= req.value - 1e-9, rel: Math.max(0, (req.value - got) / Math.max(Math.abs(req.value), 1)) };
-    return { got, need: req.value, ok: got <= req.value + 1e-9, rel: Math.max(0, (got - req.value) / Math.max(Math.abs(req.value), 1)) };
+    const got = spec.get(st, D, req), op = req.op || spec.dir;
+    const v = req.value, norm = Math.max(Math.abs(v), 1);
+    if (op === 'eq') {
+      const tol = req.tol != null ? req.tol : (spec.tol != null ? spec.tol : 0.5), d = Math.abs(got - v);
+      return { got, need: v, op, tol, ok: d <= tol + 1e-9, rel: Math.max(0, (d - tol) / norm) };
+    }
+    if (op === 'min') return { got, need: v, op, ok: got >= v - 1e-9, rel: Math.max(0, (v - got) / norm) };
+    return { got, need: v, op: 'max', ok: got <= v + 1e-9, rel: Math.max(0, (got - v) / norm) };
   };
 
   /** Сокращает перебор до реагентов, влияющих на нужные оси (ядро взрыва, огонь, осколки). */
   OrdCalc.pool = function (D, reqs, obj, exclude, onlyObtainable, maxSteps) {
     const axes = new Set();
     const note = m => {
-      if (['power', 'blastRadius', 'epicenter', 'falloff'].includes(m)) axes.add('blast');
+      if (['power', 'blastRadius', 'epicenter', 'falloff', 'knockdown', 'wall'].includes(m)) axes.add('blast');
+      if (m === 'shape') axes.add('fi');
       if (m === 'shards') { axes.add('blast'); axes.add('iron'); }
       if (m === 'fireIntensity') axes.add('fi');
       if (m === 'fireDuration') axes.add('fd');
@@ -295,6 +345,78 @@
 
   /** Минимальное значение спада (для требования «спад не больше»): ограничено корпусом. */
   OrdCalc.fillableCasings = function (D) { return Object.keys(D.casings).filter(k => !(D.nonFillable || []).includes(k)); };
+
+
+  // ───────────────────────── поиск «сначала самое дешёвое» ─────────────────────────
+  /** Ступени сложности получения: длина цепочки синтеза реагента (0 — базовые, без реакций). */
+  OrdCalc.TIERS = [0, 2, 4, 6, 10];
+
+  OrdCalc.stepsUsed = function (D, mix) {
+    let m = 0;
+    for (const k in mix) if (mix[k] > 0) m = Math.max(m, ((D.reagents[k] || {}).steps || []).length);
+    return m;
+  };
+
+  /**
+   * Сначала ищет самую дешёвую смесь из простых реагентов; если эффект так получить нельзя,
+   * переходит на следующую ступень сложности. Для целей «максимум…» используются все реагенты сразу.
+   * Результат: как у solve, плюс tierLog, neededSteps, escalated (нужен крафт сложнее SIMPLE_STEPS) и cheaper (лучшая попытка на простых ступенях).
+   */
+  OrdCalc.SIMPLE_STEPS = 4; // «простой» крафт: цепочка не длиннее, чем у АНФО
+
+  OrdCalc.solveAuto = function (D, casing, damp, reqs, obj, opts) {
+    opts = opts || {};
+    const tiers = opts.maxSteps != null ? [opts.maxSteps] : (obj.kind === 'max' ? [undefined] : OrdCalc.TIERS);
+    const per = Math.max(120, Math.floor((opts.budgetMs || 600) / tiers.length));
+    const log = []; let last = null, simple = null;
+    for (const t of tiers) {
+      const r = OrdCalc.solve(D, casing, damp, reqs, obj, Object.assign({}, opts, { maxSteps: t, budgetMs: per }));
+      log.push({ maxSteps: t, feasible: !!(r.best && r.best.feasible) });
+      if (t !== undefined && t <= OrdCalc.SIMPLE_STEPS && r.best) simple = r; // лучшая попытка на простых ступенях
+      last = r;
+      if (r.best && r.best.feasible) {
+        r.tierLog = log; r.neededSteps = OrdCalc.stepsUsed(D, r.best.mix);
+        r.escalated = tiers.length > 1 && r.neededSteps > OrdCalc.SIMPLE_STEPS;
+        r.cheaper = (r.escalated && simple && simple.best) ? simple.best : null;
+        return r;
+      }
+    }
+    last.tierLog = log; last.neededSteps = last.best ? OrdCalc.stepsUsed(D, last.best.mix) : 0; last.escalated = false;
+    last.cheaper = null;
+    return last;
+  };
+
+  // ───────────────────────── карточка характеристик ─────────────────────────
+  const DMG_RU = { Blunt: 'дробящий', Heat: 'ожоги', Slash: 'режущий', Piercing: 'колющий', Shock: 'электрический', Cold: 'холодовой', Poison: 'токсины', Caustic: 'едкий' };
+  const num = (n, d) => (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', ',');
+  function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+
+  /**
+   * Строки карточки: {key, label, value, note}.
+   * opts: {knockSeconds, knockTarget, wall, structureNames}
+   */
+  OrdCalc.specCard = function (D, casing, st, damp, opts) {
+    opts = opts || {}; const F = D.formula, sn = opts.structureNames || {};
+    const secs = opts.knockSeconds || F.knockdownSeconds, kt = opts.knockTarget || F.knockdownRef;
+    const lines = [];
+    lines.push({ key: 'power', label: 'Мощность', value: num(st.power, 1), note: (st.power >= casing.maxP ? 'на потолке корпуса ' : 'потолок ') + num(casing.maxP, 0) });
+    lines.push({ key: 'falloff', label: 'Спад', value: num(st.falloff, 1), note: st.falloff <= casing.minF ? 'на нижнем пределе ' + num(casing.minF, 0) : 'база ' + num(casing.base, 0) + (damp ? ', с гасителем' : '') });
+    lines.push({ key: 'blast', label: 'Радиус волны', value: st.hasBlast ? num(st.blastRadius, 2) + ' кл.' : 'волны нет', note: st.hasBlast ? '' : 'радиус ≤ 1: осколки и огонь всё равно срабатывают' });
+    const types = Object.keys(F.damageTypes || {}).map(k => DMG_RU[k] || k);
+    lines.push({ key: 'epicenter', label: 'Урон в эпицентре', value: num(st.epicenter, 0), note: types.length ? types.join(' + ') + ' в центре' : '' });
+    lines.push({ key: 'shards', label: 'Осколки', value: String(st.shards), note: (st.shards >= casing.shards ? 'на пределе корпуса ' : 'предел ') + casing.shards });
+    lines.push({ key: 'fire', label: 'Огонь', value: st.fireIntensity ? `${num(st.fireIntensity, 1)} / ${st.reach} / ${num(st.fireDuration, 0)} с` : 'нет',
+      note: st.fireIntensity ? (st.star ? 'звезда: лучи ' + st.reach + ' кл.' : 'ромб') : '' });
+    const kd = OrdCalc.knockdownRadius(D, st, secs, kt);
+    lines.push({ key: 'knock', label: 'Сбивает с ног', value: kd > 0 ? num(kd, 1) + ' кл.' : 'нет', note: 'цель на земле ≥' + num(secs, 0) + ' с' });
+    const wall = (D.structures || []).find(x => x.id === (opts.wall || F.wallRef));
+    if (wall) {
+      const r = OrdCalc.structureRadius(D, st, wall.id);
+      const others = (D.structures || []).filter(x => x !== wall && OrdCalc.structureRadius(D, st, x.id) > 0).map(x => (sn[x.id] || x.name) + ' ' + num(OrdCalc.structureRadius(D, st, x.id), 1)).join(' · ');
+      lines.push({ key: 'wall', label: sn[wall.id] ? cap(sn[wall.id]) : 'Смоляные стены', value: r > 0 ? num(r, 1) + ' кл.' : 'нет', note: others });
+    }
+    return lines;
+  };
 
   if (typeof module !== 'undefined' && module.exports) { module.exports = OrdCalc; }
   root.OrdCalc = OrdCalc;

@@ -10,8 +10,22 @@ final class ForkContext
     public static function context(Request $request): string
     {
         $route = (string) ($request->route()?->getName() ?? '');
-        if (str_starts_with($route, 'equipment-items.') || str_starts_with($route, 'loadouts.')) return 'equipment';
-        if ($route === 'tools.botany') return 'botany';
+
+        if (
+            str_starts_with($route, 'equipment-items.')
+            || str_starts_with($route, 'loadouts.')
+            || in_array($route, [
+                'tools.maps',
+                'tools.ordnance',
+            ], true)
+        ) {
+            return 'equipment';
+        }
+
+        if ($route === 'tools.botany') {
+            return 'botany';
+        }
+
         return 'chemistry';
     }
 

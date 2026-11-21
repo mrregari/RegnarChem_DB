@@ -1,4 +1,4 @@
-/* Интерфейс раздела «Взрывное дело». Расчёты — в ordnance.js (OrdCalc). */
+/* Интерфейс раздела «Взрывное дело». Расчёты и подбор: ordnance.js (OrdCalc). */
 (function () {
   'use strict';
   const C = window.OrdCalc;
@@ -16,20 +16,34 @@
     breach: 'Пролом', radius: 'Дальность', damage: 'Урон', shrapnel: 'Осколки', cheap: 'Почти макс. радиус', he: 'ОФ-снаряд',
   };
   const STATE_RU = { alive: 'жив', crit: 'крит', dead: 'мёртв' };
+  const OP_RU = { any: 'не важно', min: 'не меньше', max: 'не больше', eq: 'точно' };
 
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (n, d = 1) => (Math.round(n * Math.pow(10, d)) / Math.pow(10, d)).toString().replace('.', ',');
   const $ = (sel, root) => (root || app).querySelector(sel);
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 
   let D = null;
+  const blankSpec = () => ({
+    power: { op: 'any', value: 100 }, falloff: { op: 'any', value: 60 }, blast: { op: 'any', value: 6 },
+    epicenter: { op: 'any', value: 200 }, shards: { op: 'any', value: 10 },
+    fire: { mode: 'any' }, fireI: { op: 'min', value: 30 }, fireR: { op: 'min', value: 4 }, fireD: { op: 'min', value: 30 }, shape: 'any',
+    knock: { op: 'any', value: 4, seconds: 2, target: 'CMXenoWarrior' }, wall: { op: 'any', value: 3, structure: 'WallXenoResin' },
+  });
   const S = { casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
-    goal: { reqs: [], obj: { kind: 'volume' }, maxSteps: 4, exclude: new Set(), result: null, compare: null, busy: false },
+    goal: { spec: blankSpec(), enabled: { power: false, falloff: false, blast: false, epicenter: false, shards: false, fire: false, knock: false, wall: false }, kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
     sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
 
-  const name = id => (D.names && D.names[id]) || id;
+  // ─────────── русские названия (словарь с сервера; код реагента никогда не показывается) ───────────
+  const pretty = id => String(id).replace(/^(RMC|CM|Xeno)+/, '').replace(/([a-zа-я0-9])([A-ZА-Я])/g, '$1 $2').trim() || String(id);
+  const name = id => (D.names && D.names[id]) || pretty(id);
+  const tName = id => (D.targetNames && D.targetNames[id]) || (D.targets.find(t => t.id === id) || {}).name || pretty(id);
+  const sName = id => (D.structureNames && D.structureNames[id]) || pretty(id);
   const casing = () => D.casings[S.casing];
   const used = () => Object.values(S.mix).reduce((a, b) => a + b, 0);
-  const stats = (mix) => C.stats(D, mix || S.mix, casing(), S.damp);
+  const stats = mix => C.stats(D, mix || S.mix, casing(), S.damp);
+  const effortOf = mix => Object.keys(mix).reduce((a, k) => a + mix[k] * ((D.reagents[k] || {}).effort || 0), 0);
+  const cardOpts = () => ({ knockSeconds: S.goal.spec.knock.seconds, knockTarget: S.goal.spec.knock.target, wall: S.goal.spec.wall.structure, structureNames: D.structureNames || {} });
 
   // ─────────── загрузка ───────────
   fetch(app.dataset.src, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
@@ -38,7 +52,7 @@
     .catch(e => { app.innerHTML = '<p class="muted">Не удалось загрузить данные калькулятора: ' + esc(e.message) + '</p>'; });
 
   function init() {
-    const fillable = Object.keys(D.casings).filter(k => !(D.nonFillable || []).includes(k));
+    const fillable = C.fillableCasings(D);
     S.casing = fillable.includes('RMCM15GrenadeCasing') ? 'RMCM15GrenadeCasing' : fillable[0];
     S.target = D.targets[0] && D.targets[0].id;
     const ids = Object.keys(D.reagents);
@@ -59,17 +73,19 @@
     const ids = Object.keys(D.reagents).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
     const metrics = Object.keys(C.METRICS);
     return `
-<section class="panel ord-panel" id="ord-goal"><h2>Подбор под желаемый эффект</h2>
-  <p class="muted">Укажите, что нужно получить, а система подберёт смесь для выбранного корпуса. Расчёт идёт по тем же формулам, что и сборщик ниже.</p>
+<div class="ord-grid">
+<section class="panel ord-panel ord-goal" id="ord-goal"><h2>Подбор под желаемый эффект</h2>
+  <p class="muted">Задайте нужные характеристики (число, «не меньше», «не больше» или «точно»), и система найдёт смесь для выбранного корпуса. Сначала предлагается самая дешёвая, и только если так эффект не получить, более сложный крафт.</p>
   <div id="goal-presets" class="ord-chips"></div>
-  <div id="goal-reqs"></div>
+  <div id="goal-tiles" class="goal-tiles"></div>
+  <div id="goal-kills"></div>
   <div class="ord-controls" id="goal-controls"></div>
   <div id="goal-result"></div>
 </section>
 
-<section class="panel ord-panel"><h2>Сборщик смеси</h2>
+<section class="panel ord-panel" id="ord-builder"><h2>Сборщик смеси</h2>
   <div class="ord-controls">
-    <label>Корпус<select id="ord-casing">${opt(fillable, S.casing, k => CASING_RU[k] || k)}</select></label>
+    <label>Корпус<select id="ord-casing">${opt(fillable, S.casing, k => CASING_RU[k] || pretty(k))}</select></label>
     <label class="ord-check"><input type="checkbox" id="ord-damp"> Гаситель (спад ×2)</label>
     <label>Добавить реагент<select id="ord-add"></select></label>
     <button type="button" class="button button-outline button-small" id="ord-reset">Очистить</button>
@@ -82,7 +98,7 @@
 
 <section class="panel ord-panel"><h2>Урон по дистанции</h2>
   <div class="ord-controls">
-    <label>Цель<select id="ord-target">${opt(D.targets.map(t => t.id), S.target, k => D.targets.find(t => t.id === k).name)}</select></label>
+    <label>Цель<select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></label>
     <label>Дистанция: <b id="ord-dist-v"></b> кл.<input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></label>
     <label>В огне: <b id="ord-in-v"></b> с<input type="range" id="ord-in" min="0" max="30" step="1" value="${S.secIn}"></label>
     <label>Горит после: <b id="ord-after-v"></b> с<input type="range" id="ord-after" min="0" max="30" step="1" value="${S.secAfter}"></label>
@@ -107,7 +123,8 @@
   <p class="muted">В 3D: тяните мышью для вращения, клик по поверхности закрепляет смесь. Если корпус не вмещает три реагента, область смесей сжимается.</p>
 </section>
 
-<section class="panel ord-panel"><h2>Готовые рецепты для корпуса</h2><div id="ord-recipes" class="ord-table-wrap"></div></section>`;
+<section class="panel ord-panel ord-span"><h2>Готовые рецепты для корпуса</h2><div id="ord-recipes" class="ord-table-wrap"></div></section>
+</div>`;
   }
 
   // ─────────── состояние ───────────
@@ -119,10 +136,11 @@
       if (S.mix[id] <= 0) delete S.mix[id];
     }
   }
+  const resetGoalResult = () => { S.goal.result = null; S.goal.compare = null; };
 
   function bind() {
-    $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); $('#sfixed').max = casing().vol; renderAll(); };
-    $('#ord-damp').onchange = e => { S.damp = e.target.checked; renderAll(); };
+    $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); resetGoalResult(); $('#sfixed').max = casing().vol; renderAll(); };
+    $('#ord-damp').onchange = e => { S.damp = e.target.checked; resetGoalResult(); renderAll(); };
     $('#ord-reset').onclick = () => { S.mix = {}; S.pin = null; renderAll(); };
     $('#ord-add').onchange = e => { if (e.target.value) { S.mix[e.target.value] = Math.min(10, casing().vol - used()); clampMix(); renderAll(); } };
     $('#ord-target').onchange = e => { S.target = e.target.value; renderOutcome(); };
@@ -138,7 +156,7 @@
       if (!row) return;
       const id = row.dataset.mix, free = casing().vol - (used() - (S.mix[id] || 0));
       S.mix[id] = Math.max(0, Math.min(parseFloat(e.target.value) || 0, free));
-      renderStatsOnly(row, id);
+      renderStatsOnly();
     });
     app.addEventListener('click', e => {
       const rm = e.target.closest('[data-remove]');
@@ -151,216 +169,67 @@
 
   function renderAll() {
     $('#ord-casing').value = S.casing;
-    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoal();
-  }
-
-  // ─────────── подбор под желаемый эффект ───────────
-  const GOAL_DEFAULTS = { power: 100, blastRadius: 6, epicenter: 200, shards: 10, fireIntensity: 10, fireDuration: 10, reach: 3, falloff: 40 };
-  const OBJ_LABEL = { volume: 'Минимум реагентов (объём)', effort: 'Минимум трудоёмкости синтеза' };
-
-  function presets() {
-    const c = casing(), t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
-    return [
-      { label: 'Максимальный радиус волны', reqs: [], obj: { kind: 'max', metric: 'blastRadius' } },
-      { label: 'Максимальная мощность', reqs: [], obj: { kind: 'max', metric: 'power' } },
-      { label: 'Радиус не меньше 6, дёшево', reqs: [{ metric: 'blastRadius', value: 6 }], obj: { kind: 'volume' } },
-      { label: 'Убить цель на дистанции', reqs: [{ metric: 'kill', target: t.id, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }], obj: { kind: 'volume' } },
-      { label: 'Огонь на потолке корпуса, дёшево', reqs: [{ metric: 'fireIntensity', value: c.fi[1] }, { metric: 'fireDuration', value: c.fd[1] }, { metric: 'reach', value: c.fr[1] }], obj: { kind: 'volume' } },
-      { label: 'Максимум осколков, дёшево', reqs: [{ metric: 'shards', value: c.shards }, { metric: 'power', value: 1 }], obj: { kind: 'volume' } },
-    ];
-  }
-
-  function reqRow(r, i) {
-    const metrics = Object.keys(C.REQ).concat(['kill']);
-    const mopt = metrics.map(k => `<option value="${k}"${k === r.metric ? ' selected' : ''}>${esc(k === 'kill' ? 'Поражение цели' : C.REQ[k].label)}</option>`).join('');
-    let body;
-    if (r.metric === 'kill') {
-      const topt = D.targets.map(t => `<option value="${esc(t.id)}"${t.id === r.target ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
-      body = `<select data-f="target" aria-label="Цель">${topt}</select>
-        <label class="ord-inline">на дистанции <input type="number" data-f="dist" min="0" max="30" step="0.5" value="${r.dist}"> кл.</label>
-        <label class="ord-inline">в огне <input type="number" data-f="secIn" min="0" max="60" step="1" value="${r.secIn}"> с</label>
-        <label class="ord-inline">горит после <input type="number" data-f="secAfter" min="0" max="60" step="1" value="${r.secAfter}"> с</label>
-        <select data-f="level" aria-label="Уровень"><option value="dead"${r.level === 'dead' ? ' selected' : ''}>до смерти</option><option value="crit"${r.level === 'crit' ? ' selected' : ''}>до крита</option></select>`;
-    } else {
-      body = `<label class="ord-inline">${C.REQ[r.metric].dir === 'min' ? 'не меньше' : 'не больше'} <input type="number" data-f="value" step="any" value="${r.value}"></label>`;
-    }
-    return `<div class="goal-row" data-i="${i}"><select data-f="metric" aria-label="Показатель">${mopt}</select>${body}<button type="button" class="button button-outline button-small" data-goal-remove="${i}" aria-label="Убрать требование">✕</button></div>`;
-  }
-
-  function renderGoal() {
-    const g = S.goal;
-    $('#goal-presets').innerHTML = '<span class="muted">Быстрый выбор:</span> ' + presets().map((p, i) => `<button type="button" class="button button-outline button-small" data-goal-preset="${i}">${esc(p.label)}</button>`).join(' ');
-    $('#goal-reqs').innerHTML = g.reqs.length ? g.reqs.map(reqRow).join('') : '<p class="muted">Требований нет: система просто найдёт максимум выбранного показателя.</p>';
-    const metrics = Object.keys(C.REQ);
-    const objSel = ['volume', 'effort'].map(k => `<option value="${k}"${g.obj.kind === k ? ' selected' : ''}>${OBJ_LABEL[k]}</option>`).join('')
-      + metrics.map(m => `<option value="max:${m}"${g.obj.kind === 'max' && g.obj.metric === m ? ' selected' : ''}>Максимум: ${esc(C.REQ[m].label.replace(' (не больше)', ''))}</option>`).join('');
-    const stepSel = [['', 'любая цепочка'], ['0', 'только базовые, без синтеза'], ['2', 'до 2 шагов'], ['4', 'до 4 шагов (как АНФО)'], ['6', 'до 6 шагов']]
-      .map(([v, l]) => `<option value="${v}"${String(g.maxSteps == null ? '' : g.maxSteps) === v ? ' selected' : ''}>${l}</option>`).join('');
-    const ids = Object.keys(D.reagents).filter(k => D.reagents[k].obtainable === true).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
-    $('#goal-controls').innerHTML = `
-      <label>Добавить требование<select id="goal-add"><option value="">— выбрать —</option>${Object.keys(C.REQ).map(k => `<option value="${k}">${esc(C.REQ[k].label)}</option>`).join('')}<option value="kill">Поражение цели</option></select></label>
-      <label>Цель подбора<select id="goal-obj">${objSel}</select></label>
-      <label>Сложность получения<select id="goal-steps">${stepSel}</select></label>
-      <details class="ord-details"><summary>Исключить реагенты${g.exclude.size ? ' (' + g.exclude.size + ')' : ''}</summary><div class="ord-excl">${ids.map(k => `<label class="ord-check"><input type="checkbox" data-goal-excl="${esc(k)}"${g.exclude.has(k) ? ' checked' : ''}> ${esc(name(k))}</label>`).join('')}</div></details>
-      <button type="button" class="button" id="goal-run"${g.busy ? ' disabled' : ''}>${g.busy ? 'Идёт подбор…' : 'Подобрать смесь'}</button>
-      <button type="button" class="button button-outline" id="goal-compare"${g.busy ? ' disabled' : ''}>Подобрать корпус</button>`;
-    renderGoalResult();
-  }
-
-  const tick = () => new Promise(r => setTimeout(r, 0));
-  const goalOpts = () => ({ budgetMs: 450, exclude: S.goal.exclude, maxSteps: S.goal.maxSteps == null ? undefined : S.goal.maxSteps });
-
-  function newReq(metric) {
-    return metric === 'kill' ? { metric, target: S.target, dist: 2, secIn: 3, secAfter: 5, level: 'dead' } : { metric, value: GOAL_DEFAULTS[metric] };
-  }
-
-  function bindGoal() {
-    const root = $('#ord-goal');
-    root.addEventListener('click', e => {
-      const g = S.goal;
-      const p = e.target.closest('[data-goal-preset]');
-      if (p) { const pr = presets()[+p.dataset.goalPreset]; g.reqs = JSON.parse(JSON.stringify(pr.reqs)); g.obj = Object.assign({}, pr.obj); g.result = null; renderGoal(); runGoal(); return; }
-      const rm = e.target.closest('[data-goal-remove]');
-      if (rm) { g.reqs.splice(+rm.dataset.goalRemove, 1); g.result = null; renderGoal(); return; }
-      if (e.target.closest('#goal-run')) { runGoal(); return; }
-      if (e.target.closest('#goal-compare')) { runCompare(); return; }
-      const ap = e.target.closest('[data-goal-apply]');
-      if (ap) { const src = ap.dataset.goalApply.split(':'); applyMix(src[0] === 'cmp' ? g.compare[+src[1]] : (src[1] === '0' ? g.result.best : g.result.alternatives[+src[1] - 1])); }
-    });
-    root.addEventListener('change', e => {
-      const g = S.goal, t = e.target;
-      if (t.id === 'goal-add') { if (t.value) { g.reqs.push(newReq(t.value)); g.result = null; renderGoal(); } return; }
-      if (t.id === 'goal-obj') { g.obj = t.value.startsWith('max:') ? { kind: 'max', metric: t.value.slice(4) } : { kind: t.value }; return; }
-      if (t.id === 'goal-steps') { g.maxSteps = t.value === '' ? null : parseInt(t.value, 10); return; }
-      if (t.dataset.goalExcl !== undefined) { t.checked ? g.exclude.add(t.dataset.goalExcl) : g.exclude.delete(t.dataset.goalExcl); return; }
-      const row = t.closest('.goal-row'); if (!row || !t.dataset.f) return;
-      const r = g.reqs[+row.dataset.i], f = t.dataset.f;
-      if (f === 'metric') { g.reqs[+row.dataset.i] = newReq(t.value); renderGoal(); return; }
-      r[f] = ['value', 'dist', 'secIn', 'secAfter'].includes(f) ? (parseFloat(t.value) || 0) : t.value;
-      g.result = null; renderGoalResult();
-    });
-  }
-
-  async function runGoal() {
-    const g = S.goal; g.busy = true; g.compare = null; renderGoal(); await tick();
-    const reqs = g.reqs.map(r => Object.assign({}, r));
-    const res = C.solve(D, casing(), S.damp, reqs, g.obj, goalOpts());
-    res.limits = [];
-    if (res.best && !res.best.feasible) {
-      for (const r of reqs) if (r.metric !== 'kill' && C.REQ[r.metric].dir === 'min') {
-        const lim = C.maxAchievable(D, casing(), S.damp, r.metric, goalOpts()); if (lim) res.limits.push({ metric: r.metric, value: lim.value });
-      }
-    }
-    g.result = res; g.busy = false; renderGoal();
-  }
-
-  async function runCompare() {
-    const g = S.goal; g.busy = true; g.result = null; g.compare = []; renderGoal();
-    const keep = S.casing, rows = [];
-    for (const id of C.fillableCasings(D)) {
-      await tick();
-      const c = D.casings[id], res = C.solve(D, c, S.damp, g.reqs.map(r => Object.assign({}, r)), g.obj, Object.assign(goalOpts(), { budgetMs: 250 }));
-      if (res.best) rows.push({ casingId: id, best: res.best, feasible: res.best.feasible });
-    }
-    S.casing = keep;
-    g.compare = rows; g.busy = false; renderGoal();
-  }
-
-  function applyMix(item) {
-    if (!item) return;
-    if (item.casingId) { S.casing = item.casingId; }
-    S.mix = Object.assign({}, item.best ? item.best.mix : item.mix);
-    S.pin = null; clampMix(); $('#sfixed').max = casing().vol; renderAll();
-    const b = $('#ord-casing'); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }
-
-  function mixText(mix) { return Object.keys(mix).sort((a, b) => mix[b] - mix[a]).map(k => `${fmt(mix[k], 0)}× ${name(k)}`).join(' + '); }
-
-  function summaryCells(st) {
-    return [cell('Мощность', fmt(st.power, 0)), cell('Радиус волны', st.hasBlast ? fmt(st.blastRadius, 2) + ' кл.' : '—'), cell('Урон в эпицентре', st.hasBlast ? fmt(st.epicenter, 0) : '—'),
-      cell('Осколки', fmt(st.shards, 0)), cell('Огонь', st.fireIntensity ? `${fmt(st.fireIntensity, 0)} / ${st.reach} кл. / ${fmt(st.fireDuration, 0)} с` : '—')].join('');
-  }
-
-  function checkLine(ch) {
-    const q = ch.req, label = q.metric === 'kill' ? `Поражение цели «${(D.targets.find(t => t.id === q.target) || {}).name || q.target}» на ${q.dist} кл.` : C.REQ[q.metric].label;
-    const dir = q.metric === 'kill' ? 'не меньше' : (C.REQ[q.metric].dir === 'min' ? 'не меньше' : 'не больше');
-    return `<li class="${ch.ok ? 'effect-good' : 'effect-bad'}">${ch.ok ? '✓' : '✗'} ${esc(label)}: получено ${fmt(ch.got, 2)}, нужно ${dir} ${fmt(ch.need, 2)}</li>`;
-  }
-
-  function renderGoalResult() {
-    const g = S.goal, box = $('#goal-result');
-    if (g.busy && !g.compare) { box.innerHTML = '<p class="muted">Идёт подбор…</p>'; return; }
-    if (g.compare) {
-      if (g.busy) { box.innerHTML = '<p class="muted">Сравниваю корпуса…</p>'; return; }
-      const rows = g.compare.slice().sort((a, b) => (b.feasible - a.feasible) || (a.best.volume - b.best.volume));
-      g.compare = rows;
-      box.innerHTML = '<h3>Корпуса под задачу</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Корпус</th><th>Итог</th><th>Объём</th><th>Трудоёмкость</th><th>Состав</th><th></th></tr></thead><tbody>'
-        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || r.casingId)}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
-        + '</tbody></table></div><p class="muted">Строки отсортированы: сначала подходящие, затем по меньшему объёму смеси.</p>';
-      return;
-    }
-    const r = g.result;
-    if (!r) { box.innerHTML = ''; return; }
-    if (!r.best) { box.innerHTML = '<p class="effect-bad ord-note">Не найдено ни одного реагента, подходящего под ограничения. Ослабьте «Сложность получения» или уберите исключения.</p>'; return; }
-    const b = r.best;
-    let html = `<h3>${b.feasible ? '✓ Смесь найдена' : '✗ Все требования выполнить нельзя: ближайший вариант'}</h3>`;
-    if (b.checks.length) html += '<ul class="reagent-effects-detail">' + b.checks.map(checkLine).join('') + '</ul>';
-    html += `<div class="ord-pinhead"><b>${esc(mixText(b.mix))}</b> <button type="button" class="button" data-goal-apply="res:0">Применить в сборщик</button></div>`;
-    html += `<div class="ord-stats">${summaryCells(b.stats)}${cell('Объём', fmt(b.volume, 0) + ' / ' + fmt(casing().vol, 0))}${cell('Трудоёмкость', fmt(b.effort, 1), 'сумма: количество × сложность получения')}</div>`;
-    if (!b.feasible && r.limits && r.limits.length) {
-      html += '<p class="muted">Предел для этого корпуса: ' + r.limits.map(l => `${esc(C.REQ[l.metric].label)} — ${fmt(l.value, 2)}`).join('; ') + '. Попробуйте «Подобрать корпус».</p>';
-    }
-    if (r.alternatives.length) {
-      html += '<details class="ord-details"><summary>Другие варианты (' + r.alternatives.length + ')</summary>' + r.alternatives.map((a, i) =>
-        `<div class="my-row"><div>${a.feasible ? '✓' : '✗'} ${esc(mixText(a.mix))} <small class="muted">· объём ${fmt(a.volume, 0)}, трудоёмкость ${fmt(a.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:${i + 1}">Применить</button></div>`).join('') + '</details>';
-    }
-    html += '<p class="muted ord-note">Если несколько реагентов задают тип огня, берётся последний в списке (как в игре). Найдено за ' + Math.round(r.ms) + ' мс, проверено смесей: ' + r.evaluations + '.</p>';
-    box.innerHTML = html;
+    renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoalForm(); renderGoalResult();
   }
 
   // ─────────── сборщик ───────────
-  function renderMix() {
+  // Максимум ползунка реагента = его количество + свободное место: при упоре в лимит ползунок заполнен до конца.
+  const rowMax = id => Math.max(1, (S.mix[id] || 0) + (casing().vol - used()));
+  const fillPct = (id, rmax) => Math.round((S.mix[id] || 0) / (rmax || 1) * 1000) / 10;
+
+  function renderVol() {
     const vol = casing().vol, u = used();
     $('#ord-vol').innerHTML = `<div class="ord-bar"><i style="width:${Math.min(100, u / vol * 100)}%"></i></div><span>${fmt(u, 0)} / ${fmt(vol, 0)} ед.</span>`;
+  }
+
+  function renderMix() {
+    renderVol();
     const ids = Object.keys(S.mix).sort((a, b) => S.mix[b] - S.mix[a]);
-    $('#ord-mix').innerHTML = ids.length ? ids.map(id => `
+    $('#ord-mix').innerHTML = ids.length ? ids.map(id => {
+      const rmax = rowMax(id);
+      return `
       <div class="ord-row" data-mix="${esc(id)}"><span class="ord-rname">${esc(name(id))}</span>
-        <input type="range" min="0" max="${vol}" step="1" value="${S.mix[id]}" aria-label="${esc(name(id))}">
-        <input type="number" min="0" max="${vol}" step="1" value="${S.mix[id]}" aria-label="Количество">
-        <button type="button" class="button button-outline button-small" data-remove="${esc(id)}" aria-label="Убрать">✕</button></div>`).join('')
-      : '<p class="muted">Корпус пуст: добавьте реагент.</p>';
+        <input type="range" min="0" max="${rmax}" step="1" value="${S.mix[id]}" style="--p:${fillPct(id, rmax)}%" aria-label="${esc(name(id))}">
+        <input type="number" min="0" max="${rmax}" step="1" value="${S.mix[id]}" aria-label="Количество">
+        <button type="button" class="button button-outline button-small" data-remove="${esc(id)}" aria-label="Убрать">✕</button></div>`;
+    }).join('') : '<p class="muted">Корпус пуст: добавьте реагент.</p>';
     const rest = Object.keys(D.reagents).filter(k => !(k in S.mix)).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
     $('#ord-add').innerHTML = '<option value="">— выбрать —</option>' + rest.map(k => `<option value="${esc(k)}">${esc(name(k))}</option>`).join('');
   }
 
-  // Быстрое обновление при вводе: синхронизируем оба поля строки и пересчитываем без перерисовки списка.
-  function renderStatsOnly(row, id) {
-    row.querySelectorAll('input').forEach(i => { if (document.activeElement !== i) i.value = S.mix[id]; });
-    const vol = casing().vol, u = used();
-    $('#ord-vol').innerHTML = `<div class="ord-bar"><i style="width:${Math.min(100, u / vol * 100)}%"></i></div><span>${fmt(u, 0)} / ${fmt(vol, 0)} ед.</span>`;
+  // Быстрое обновление при вводе: синхронизируем максимумы и заливку всех ползунков без перерисовки списка.
+  function syncRows() {
+    app.querySelectorAll('[data-mix]').forEach(row => {
+      const id = row.dataset.mix, rmax = rowMax(id);
+      row.querySelectorAll('input').forEach(i => {
+        i.max = rmax;
+        if (document.activeElement !== i || i.type === 'range') i.value = S.mix[id] || 0;
+      });
+      const range = row.querySelector('input[type=range]');
+      if (range) range.style.setProperty('--p', fillPct(id, rmax) + '%');
+    });
+  }
+
+  function renderStatsOnly() {
+    renderVol(); syncRows();
     renderStats(); renderOutcome(); renderSurface(); renderRecipes();
   }
 
   function cell(label, value, extra) {
-    return `<div class="ord-cell"><small>${esc(label)}</small><b>${value}</b>${extra ? `<em>${extra}</em>` : ''}</div>`;
+    return `<div class="ord-cell"><small>${esc(label)}</small><b>${value}</b>${extra ? `<em>${esc(extra)}</em>` : ''}</div>`;
+  }
+
+  /** Карточка характеристик: значение и пояснение (потолок, база, форма огня и т.д.). */
+  function cardCells(st) {
+    return C.specCard(D, casing(), st, S.damp, cardOpts()).map(l => cell(l.label, esc(l.value), l.note)).join('');
   }
 
   function renderStats() {
     const st = stats(), c = casing();
-    $('#ord-stats').innerHTML = [
-      cell('Мощность', fmt(st.power, 0), `потолок корпуса ${fmt(c.maxP, 0)}`),
-      cell('Спад', fmt(st.falloff, 1), `минимум ${fmt(c.minF, 0)}`),
-      cell('Радиус волны', st.hasBlast ? fmt(st.blastRadius, 2) + ' кл.' : '—'),
-      cell('Урон в эпицентре', st.hasBlast ? fmt(st.epicenter, 0) : '—'),
-      cell('Осколки', fmt(st.shards, 0), `до ${c.shards}`),
-      cell('Огонь: интенсивность', st.fireIntensity ? fmt(st.fireIntensity, 1) : '—'),
-      cell('Огонь: длительность', st.fireIntensity ? fmt(st.fireDuration, 1) + ' с' : '—'),
-      cell('Огонь: охват', st.fireIntensity ? st.reach + ' кл.' + (st.star ? ' ✶' : '') : '—', st.star ? 'огненная звезда' : ''),
-      cell('Трудоёмкость', fmt(Object.keys(S.mix).reduce((a, k) => a + S.mix[k] * (D.reagents[k].effort || 0), 0), 1), 'количество × сложность получения'),
-      cell('Цвет пламени', st.flame ? `<span class="ord-swatch" style="background:${esc(st.flame)}"></span> ${esc(st.flame)}` : '—'),
-    ].join('');
+    $('#ord-stats').innerHTML = cardCells(st)
+      + cell('Трудоёмкость', fmt(effortOf(S.mix), 1), 'количество × сложность получения')
+      + cell('Цвет пламени', st.flame ? `<span class="ord-swatch" style="background:${esc(st.flame)}"></span> ${esc(st.flame)}` : '—');
     const w = [];
-    if (st.power > 0 && !st.hasBlast) w.push('Взрывной волны нет: радиус волны не превышает 1 клетки.');
     if (st.power >= c.maxP && c.maxP > 0) w.push('Мощность упёрлась в потолок корпуса: лишняя взрывчатка не добавляет эффекта.');
     if (st.falloff <= c.minF && st.power > 0) w.push('Спад достиг минимума корпуса: больше «гасящих» реагентов нет смысла добавлять.');
     $('#ord-warn').innerHTML = w.map(esc).join('<br>');
@@ -389,7 +258,6 @@
     const pts = []; let maxY = t.dead * 1.1;
     for (let d = 0; d <= maxD; d += 0.5) { const v = C.outcome(D, st, t, d, S.secIn, S.secAfter); pts.push([d, v.dealt]); maxY = Math.max(maxY, v.dealt); }
     const X = d => 36 + d / maxD * (w - 46), Y = v => h - 22 - v / maxY * (h - 34);
-    const css = getComputedStyle(document.documentElement);
     g.clearRect(0, 0, w, h); g.font = '11px monospace'; g.fillStyle = '#7f9a9a'; g.strokeStyle = '#27414a'; g.lineWidth = 1;
     for (let d = 0; d <= maxD; d += Math.max(1, Math.ceil(maxD / 10))) { g.beginPath(); g.moveTo(X(d), 8); g.lineTo(X(d), h - 22); g.stroke(); g.fillText(d, X(d) - 3, h - 8); }
     const line = (v, col, label) => { g.strokeStyle = col; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(36, Y(v)); g.lineTo(w - 10, Y(v)); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.fillText(label, 40, Y(v) - 3); };
@@ -403,7 +271,7 @@
   // ─────────── поверхность смесей ───────────
   const N = 34;
   function surfaceGrid() {
-    const V = casing().vol, fixed = S.mode === 'fixed' ? Math.min(S.fixed, V) : 0, lim = V - fixed, cells = [];
+    const V = casing().vol, fixed = S.mode === 'fixed' ? Math.min(S.fixed, V) : 0, lim = V - fixed;
     const val = (a, b) => {
       const c = S.mode === 'fixed' ? fixed : V - a - b, mix = {};
       for (const [id, q] of [[S.sx, a], [S.sy, b], [S.sz, c]]) mix[id] = (mix[id] || 0) + q;
@@ -512,5 +380,268 @@
           + `<td>${fmt(st.power, 0)}</td><td>${st.hasBlast ? fmt(st.blastRadius, 2) : '—'}</td>`
           + `<td>${st.fireIntensity ? fmt(st.fireIntensity, 0) + '/' + st.reach + '/' + fmt(st.fireDuration, 0) + 'с' : '—'}</td></tr>`;
       }).join('') + '</tbody></table><p class="muted">Клик по строке загружает рецепт в сборщик. Рецепты из данных форка, пересчитаны с учётом гасителя.</p>';
+  }
+
+  // ─────────── подбор под желаемый эффект ───────────
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  const goalOpts = () => ({ budgetMs: 700, exclude: S.goal.exclude, maxSteps: S.goal.maxSteps == null ? undefined : S.goal.maxSteps });
+
+  /** Быстрые наборы: заполняют форму цели. */
+  function presets() {
+    const c = casing(), t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
+    const P = (label, mod, obj, kills) => ({ label, obj: obj || { kind: 'effort' }, kills: kills || [], spec: (() => { const s = blankSpec(); mod(s); return s; })() });
+    return [
+      P('Макс. радиус волны', () => {}, { kind: 'max', metric: 'blastRadius' }),
+      P('Макс. мощность', () => {}, { kind: 'max', metric: 'power' }),
+      P('Радиус ≥ 6', s => { s.blast = { op: 'min', value: 6 }; }),
+      P('Огонь без волны', s => { s.blast = { op: 'none', value: 0 }; s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
+      P('Макс. огонь', s => { s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
+      P('Макс. осколки', s => { s.shards = { op: 'min', value: c.shards }; s.power = { op: 'min', value: 1 }; }),
+      P('Сбить ≥ 4 кл.', s => { s.knock = { op: 'min', value: 4, seconds: 2, target: D.formula.knockdownRef }; }),
+      P('Стена ≥ 3 кл.', s => { s.wall = { op: 'min', value: 3, structure: D.formula.wallRef }; }),
+      P('Убить на дистанции', () => {}, { kind: 'effort' }, [{ metric: 'kill', target: t.id, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }]),
+    ];
+  }
+
+  const selOpts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const OPS = [['any', 'не важно'], ['min', 'не меньше'], ['max', 'не больше'], ['eq', 'точно']];
+
+  function numCtl(path, t, extraOps) {
+    const ops = OPS.concat(extraOps || []);
+    const off = t.op === 'any' || t.op === 'none';
+    return `<div class="goal-ctl"><select data-g="${path}.op" aria-label="Условие">${selOpts(ops, t.op)}</select><input type="number" step="any" data-g="${path}.value" value="${t.value}"${off ? ' disabled' : ''} aria-label="Значение"></div>`;
+  }
+  const isSet = t => t.op !== 'any';
+
+  function tile(key, label, hint, body, enabled, set) {
+    return `<div class="goal-tile${enabled ? ' is-enabled' : ''}${set ? ' is-set' : ''}">
+      <label class="goal-tile-toggle"><input type="checkbox" data-goal-enable="${key}"${enabled ? ' checked' : ''}> <small>${esc(label)}</small></label>
+      <div class="goal-tile-body"${enabled ? '' : ' style="display:none"'}>${body}<em>${esc(hint)}</em></div></div>`;
+  }
+
+  function enabledFromSpec(sp) {
+    return {
+      power: sp.power.op !== 'any', falloff: sp.falloff.op !== 'any',
+      blast: sp.blast.op !== 'any', epicenter: sp.epicenter.op !== 'any', shards: sp.shards.op !== 'any',
+      fire: sp.fire.mode !== 'any' || sp.shape !== 'any',
+      knock: sp.knock.op !== 'any', wall: sp.wall.op !== 'any',
+    };
+  }
+
+  function renderGoalForm() {
+    const g = S.goal, sp = g.spec, c = casing(), F = D.formula;
+    $('#goal-presets').innerHTML = `<label class="goal-presets-label" for="goal-preset-select">Быстрый выбор</label><select id="goal-preset-select" class="goal-preset-select">${presets().map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('')}</select><button type="button" class="button button-outline button-small goal-preset-apply" data-goal-preset="apply">Применить</button>`;
+
+    const fireBody = `<div class="goal-ctl"><select data-g="fire.mode" aria-label="Огонь">${selOpts([['any', 'не важно'], ['none', 'без огня'], ['set', 'задать']], sp.fire.mode)}</select>
+        <select data-g="shape" aria-label="Форма огня">${selOpts([['any', 'форма любая'], ['diamond', 'ромб'], ['star', 'звезда']], sp.shape)}</select></div>`
+      + (sp.fire.mode === 'set' ? `
+        <div class="goal-sub"><span>интенсивность</span>${numCtl('fireI', sp.fireI)}</div>
+        <div class="goal-sub"><span>охват, кл.</span>${numCtl('fireR', sp.fireR)}</div>
+        <div class="goal-sub"><span>длительность, с</span>${numCtl('fireD', sp.fireD)}</div>` : '');
+    const knockBody = `<div class="goal-ctl"><select data-g="knock.op" aria-label="Сбивание">${selOpts([['any', 'не важно'], ['min', 'радиус не меньше'], ['none', 'не сбивает']], sp.knock.op)}</select>
+        <input type="number" step="any" data-g="knock.value" value="${sp.knock.value}"${sp.knock.op !== 'min' ? ' disabled' : ''} aria-label="Радиус"></div>
+      <div class="goal-sub"><span>цель</span><select data-g="knock.target">${selOpts(D.targets.filter(t => t.weak).concat(D.targets.filter(t => !t.weak)).map(t => [t.id, tName(t.id)]), sp.knock.target)}</select></div>
+      <div class="goal-sub"><span>лежит ≥ с</span><input type="number" min="1" max="8" step="1" data-g="knock.seconds" value="${sp.knock.seconds}"></div>`;
+    const wallBody = `<div class="goal-ctl"><select data-g="wall.op" aria-label="Конструкция">${selOpts([['any', 'не важно'], ['min', 'радиус не меньше'], ['none', 'не разрушает']], sp.wall.op)}</select>
+        <input type="number" step="any" data-g="wall.value" value="${sp.wall.value}"${sp.wall.op !== 'min' ? ' disabled' : ''} aria-label="Радиус"></div>
+      <div class="goal-sub"><span>что</span><select data-g="wall.structure">${selOpts(D.structures.map(s => [s.id, cap(sName(s.id))]), sp.wall.structure)}</select></div>`;
+
+    $('#goal-tiles').innerHTML = [
+      tile('power', 'Мощность', 'потолок корпуса ' + fmt(c.maxP, 0), numCtl('power', sp.power), g.enabled.power, isSet(sp.power)),
+      tile('falloff', 'Спад', `база ${fmt(c.base, 0)}, минимум ${fmt(c.minF, 0)}${S.damp ? ', гаситель ×2' : ''}`, numCtl('falloff', sp.falloff), g.enabled.falloff, isSet(sp.falloff)),
+      tile('blast', 'Радиус волны, кл.', 'без волны, если радиус ≤ 1', numCtl('blast', sp.blast, [['none', 'волны нет']]), g.enabled.blast, isSet(sp.blast)),
+      tile('epicenter', 'Урон в эпицентре', 'дробящий + ожоги; ' + fmt(F.damagePerIntensity / F.intensityDivisor, 0) + ' × мощность', numCtl('epicenter', sp.epicenter), g.enabled.epicenter, isSet(sp.epicenter)),
+      tile('shards', 'Осколки', 'предел корпуса ' + c.shards, numCtl('shards', sp.shards), g.enabled.shards, isSet(sp.shards)),
+      tile('fire', 'Огонь: интенсивность / охват / длительность', `потолок ${fmt(c.fi[1], 0)} / ${fmt(c.fr[1], 0)} / ${fmt(c.fd[1], 0)} с${c.star ? '; звезда при интенсивности > ' + F.starIntensity : ''}`, fireBody, g.enabled.fire, sp.fire.mode !== 'any' || sp.shape !== 'any'),
+      tile('knock', 'Сбивает с ног', 'цель лежит не меньше указанного времени', knockBody, g.enabled.knock, sp.knock.op !== 'any'),
+      tile('wall', 'Разрушает конструкции', 'по порогу прочности конструкции', wallBody, g.enabled.wall, sp.wall.op !== 'any'),
+    ].join('');
+
+    $('#goal-kills').innerHTML = g.kills.map((k, i) => `
+      <div class="goal-row" data-k="${i}"><b>Поражение цели:</b>
+        <select data-gk="target">${selOpts(D.targets.map(t => [t.id, tName(t.id)]), k.target)}</select>
+        <label class="ord-inline">на дистанции <input type="number" data-gk="dist" min="0" max="30" step="0.5" value="${k.dist}"> кл.</label>
+        <label class="ord-inline">в огне <input type="number" data-gk="secIn" min="0" max="60" step="1" value="${k.secIn}"> с</label>
+        <label class="ord-inline">горит после <input type="number" data-gk="secAfter" min="0" max="60" step="1" value="${k.secAfter}"> с</label>
+        <select data-gk="level">${selOpts([['dead', 'до смерти'], ['crit', 'до крита']], k.level)}</select>
+        <button type="button" class="button button-outline button-small" data-goal-kill-remove="${i}" aria-label="Убрать">✕</button></div>`).join('');
+
+    const metrics = Object.keys(C.REQ);
+    const objSel = selOpts([['effort', 'Дешевле всего (по трудоёмкости)'], ['volume', 'Минимум реагентов (объём)']]
+      .concat(metrics.map(m => ['max:' + m, 'Максимум: ' + C.REQ[m].label.replace(', кл.', '').replace(' (кл.)', '')])), g.obj.kind === 'max' ? 'max:' + g.obj.metric : g.obj.kind);
+    const stepSel = selOpts([['', 'Авто: сначала дешёвое, потом сложнее'], ['0', 'Только базовые реагенты (без синтеза)'], ['2', 'Цепочка до 2 шагов'], ['4', 'Цепочка до 4 шагов (как АНФО)'], ['6', 'Цепочка до 6 шагов'], ['10', 'Любая цепочка']], g.maxSteps == null ? '' : g.maxSteps);
+    const ids = Object.keys(D.reagents).filter(k => D.reagents[k].obtainable === true).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
+    $('#goal-controls').innerHTML = `
+      <label>Цель подбора<select id="goal-obj">${objSel}</select></label>
+      <label>Сложность получения<select id="goal-steps">${stepSel}</select></label>
+      <button type="button" class="button button-outline button-small" id="goal-add-kill">+ Поражение цели</button>
+      <button type="button" class="button button-outline button-small" id="goal-clear">Сбросить</button>
+      <details class="ord-details"><summary>Исключить реагенты${g.exclude.size ? ' (' + g.exclude.size + ')' : ''}</summary><div class="ord-excl">${ids.map(k => `<label class="ord-check"><input type="checkbox" data-goal-excl="${esc(k)}"${g.exclude.has(k) ? ' checked' : ''}> ${esc(name(k))}</label>`).join('')}</div></details>
+      <button type="button" class="button" id="goal-run"${g.busy ? ' disabled' : ''}>${g.busy ? 'Идёт подбор…' : 'Подобрать смесь'}</button>
+      <button type="button" class="button button-outline" id="goal-compare"${g.busy ? ' disabled' : ''}>Подобрать корпус</button>`;
+  }
+
+  /** Форма цели → список требований для решателя. */
+  function specToReqs() {
+    const g = S.goal, sp = g.spec, out = [];
+    const num = (metric, t, extra) => {
+      if (t.op === 'any') return;
+      if (t.op === 'none') { out.push(Object.assign({ metric, op: 'max', value: 0 }, extra)); return; }
+      out.push(Object.assign({ metric, op: t.op, value: Number(t.value) || 0 }, extra));
+    };
+    if (g.enabled.power) num('power', sp.power);
+    if (g.enabled.falloff) num('falloff', sp.falloff);
+    if (g.enabled.blast) num('blastRadius', sp.blast);
+    if (g.enabled.epicenter) num('epicenter', sp.epicenter);
+    if (g.enabled.shards) num('shards', sp.shards);
+    if (g.enabled.fire) {
+      if (sp.fire.mode === 'none') out.push({ metric: 'fireIntensity', op: 'max', value: 0 });
+      if (sp.fire.mode === 'set') { num('fireIntensity', sp.fireI); num('reach', sp.fireR); num('fireDuration', sp.fireD); }
+      if (sp.shape !== 'any') out.push({ metric: 'shape', value: sp.shape });
+    }
+    if (g.enabled.knock && sp.knock.op !== 'any') out.push({ metric: 'knockdown', op: sp.knock.op === 'none' ? 'max' : 'min', value: sp.knock.op === 'none' ? 0 : Number(sp.knock.value) || 0, seconds: Number(sp.knock.seconds) || 2, target: sp.knock.target });
+    if (g.enabled.wall && sp.wall.op !== 'any') out.push({ metric: 'wall', op: sp.wall.op === 'none' ? 'max' : 'min', value: sp.wall.op === 'none' ? 0 : Number(sp.wall.value) || 0, structure: sp.wall.structure });
+    g.kills.forEach(k => out.push(Object.assign({}, k)));
+    return out;
+  }
+
+  function setPath(obj, path, raw, isNum) {
+    const [a, b] = path.split('.');
+    obj[a][b] = isNum ? (parseFloat(raw) || 0) : raw;
+  }
+
+  function bindGoal() {
+    const root = $('#ord-goal');
+    root.addEventListener('click', e => {
+      const g = S.goal;
+      const p = e.target.closest('[data-goal-preset]');
+      if (p) { const select = $('#goal-preset-select'); const index = select ? Number(select.value) : 0; const pr = presets()[index]; if (!pr) return; g.spec = pr.spec; g.enabled = enabledFromSpec(pr.spec); g.kills = pr.kills; g.obj = pr.obj; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); runGoal(); return; }
+      const rm = e.target.closest('[data-goal-kill-remove]');
+      if (rm) { g.kills.splice(+rm.dataset.goalKillRemove, 1); resetGoalResult(); renderGoalForm(); renderGoalResult(); return; }
+      if (e.target.closest('#goal-add-kill')) { g.kills.push({ metric: 'kill', target: S.target, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }); renderGoalForm(); return; }
+      if (e.target.closest('#goal-clear')) { g.spec = blankSpec(); g.enabled = enabledFromSpec(g.spec); g.kills = []; g.obj = { kind: 'effort' }; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); return; }
+      if (e.target.closest('#goal-run')) { runGoal(); return; }
+      if (e.target.closest('#goal-compare')) { runCompare(); return; }
+      const ap = e.target.closest('[data-goal-apply]');
+      if (ap) {
+        const src = ap.dataset.goalApply.split(':');
+        applyMix(src[0] === 'cmp' ? g.compare[+src[1]] : (src[1] === '0' ? g.result.best : (src[1] === 'cheap' ? g.result.cheaper : g.result.alternatives[+src[1] - 1])));
+      }
+    });
+    root.addEventListener('change', e => {
+      const g = S.goal, t = e.target;
+      if (t.dataset.goalEnable) { g.enabled[t.dataset.goalEnable] = t.checked; resetGoalResult(); renderGoalForm(); renderGoalResult(); return; }
+      if (t.id === 'goal-obj') { g.obj = t.value.startsWith('max:') ? { kind: 'max', metric: t.value.slice(4) } : { kind: t.value }; return; }
+      if (t.id === 'goal-steps') { g.maxSteps = t.value === '' ? null : parseInt(t.value, 10); return; }
+      if (t.dataset.goalExcl !== undefined) { t.checked ? g.exclude.add(t.dataset.goalExcl) : g.exclude.delete(t.dataset.goalExcl); return; }
+      if (t.dataset.g) {
+        const path = t.dataset.g, numeric = t.type === 'number';
+        if (path === 'shape') g.spec.shape = t.value;
+        else if (path === 'fire.mode') g.spec.fire.mode = t.value;
+        else setPath(g.spec, path, t.value, numeric);
+        if (path === 'knock.seconds' || path === 'knock.target' || path === 'wall.structure') renderStats();
+        resetGoalResult(); renderGoalForm(); renderGoalResult(); return;
+      }
+      if (t.dataset.gk) {
+        const row = t.closest('[data-k]'), k = g.kills[+row.dataset.k];
+        k[t.dataset.gk] = t.type === 'number' ? (parseFloat(t.value) || 0) : t.value;
+        resetGoalResult(); renderGoalResult();
+      }
+    });
+  }
+
+  async function runGoal() {
+    const g = S.goal; g.busy = true; g.compare = null; g.result = null; renderGoalForm(); renderGoalResult(); await tick();
+    const reqs = specToReqs();
+    const res = C.solveAuto(D, casing(), S.damp, reqs, g.obj, goalOpts());
+    res.reqs = reqs; res.limits = [];
+    if (res.best && !res.best.feasible) {
+      for (const r of reqs) if (C.REQ[r.metric] && !['knockdown', 'wall'].includes(r.metric) && (r.op || C.REQ[r.metric].dir) !== 'max') {
+        const lim = C.maxAchievable(D, casing(), S.damp, r.metric, goalOpts()); if (lim) res.limits.push({ metric: r.metric, value: lim.value });
+      }
+    }
+    g.result = res; g.busy = false; renderGoalForm(); renderGoalResult();
+  }
+
+  async function runCompare() {
+    const g = S.goal; g.busy = true; g.result = null; g.compare = []; renderGoalForm(); renderGoalResult();
+    const reqs = specToReqs(), rows = [];
+    for (const id of C.fillableCasings(D)) {
+      await tick();
+      const res = C.solveAuto(D, D.casings[id], S.damp, reqs, g.obj, Object.assign(goalOpts(), { budgetMs: 450 }));
+      if (res.best) rows.push({ casingId: id, best: res.best, feasible: res.best.feasible, steps: res.neededSteps });
+    }
+    g.compare = rows; g.busy = false; renderGoalForm(); renderGoalResult();
+  }
+
+  function applyMix(item) {
+    if (!item) return;
+    if (item.casingId) S.casing = item.casingId;
+    S.mix = Object.assign({}, item.best ? item.best.mix : item.mix);
+    S.pin = null; clampMix(); $('#sfixed').max = casing().vol; renderAll();
+    const b = $('#ord-builder'); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  const mixText = mix => Object.keys(mix).sort((a, b) => mix[b] - mix[a]).map(k => `${fmt(mix[k], 0)}× ${name(k)}`).join(' + ');
+  const stepsText = n => n === 0 ? 'только базовые реагенты' : 'цепочка синтеза до ' + n + ' ' + (n === 1 ? 'шага' : 'шагов');
+
+  function checkLine(ch) {
+    const q = ch.req;
+    let label, got, need;
+    if (q.metric === 'shape') { label = 'Форма огня'; got = ch.got === 'star' ? 'звезда' : 'ромб'; need = 'нужна: ' + (q.value === 'star' ? 'звезда' : 'ромб'); return `<li class="${ch.ok ? 'effect-good' : 'effect-bad'}">${ch.ok ? '✓' : '✗'} ${label}: получилась ${got}, ${need}</li>`; }
+    if (q.metric === 'kill') {
+      label = `Поражение цели «${tName(q.target)}» на ${fmt(q.dist, 1)} кл.`; got = fmt(ch.got, 0); need = 'не меньше ' + fmt(ch.need, 0);
+    } else if (q.metric === 'knockdown') {
+      label = `Сбивание с ног: «${tName(q.target)}» лежит ≥ ${q.seconds} с, радиус`; got = fmt(ch.got, 2); need = q.op === 'max' ? 'не сбивает' : 'не меньше ' + fmt(ch.need, 2);
+    } else if (q.metric === 'wall') {
+      label = `${cap(sName(q.structure))}: радиус разрушения`; got = fmt(ch.got, 2); need = q.op === 'max' ? 'не разрушает' : 'не меньше ' + fmt(ch.need, 2);
+    } else {
+      label = C.REQ[q.metric].label; got = fmt(ch.got, 2);
+      if (q.metric === 'blastRadius' && q.op === 'max' && q.value === 0) { label = 'Радиус волны'; need = 'волны нет'; got = ch.got > 0 ? fmt(ch.got, 2) : 'волны нет'; }
+      else if (q.metric === 'fireIntensity' && q.op === 'max' && q.value === 0) { label = 'Огонь'; need = 'без огня'; got = ch.got > 0 ? fmt(ch.got, 1) : 'нет'; }
+      else need = (OP_RU[q.op || C.REQ[q.metric].dir] || '') + ' ' + fmt(ch.need, 2) + (q.op === 'eq' ? ` (±${fmt(ch.tol, 2)})` : '');
+    }
+    return `<li class="${ch.ok ? 'effect-good' : 'effect-bad'}">${ch.ok ? '✓' : '✗'} ${esc(label)}: получено ${esc(got)}, нужно ${esc(need)}</li>`;
+  }
+
+  function resultBlock(b, applyKey, title) {
+    return `<h3>${title}</h3>
+      ${b.checks.length ? '<ul class="reagent-effects-detail">' + b.checks.map(checkLine).join('') + '</ul>' : ''}
+      <div class="ord-pinhead"><b>${esc(mixText(b.mix))}</b> <button type="button" class="button" data-goal-apply="${applyKey}">Применить в сборщик</button></div>
+      <div class="ord-stats">${C.specCard(D, casing(), b.stats, S.damp, cardOpts()).map(l => cell(l.label, esc(l.value), l.note)).join('')}${cell('Объём', fmt(b.volume, 0) + ' / ' + fmt(casing().vol, 0))}${cell('Трудоёмкость', fmt(b.effort, 1), 'количество × сложность получения')}</div>`;
+  }
+
+  function renderGoalResult() {
+    const g = S.goal, box = $('#goal-result');
+    if (g.busy && !g.compare) { box.innerHTML = '<p class="muted">Идёт подбор…</p>'; return; }
+    if (g.compare) {
+      if (g.busy) { box.innerHTML = '<p class="muted">Сравниваю корпуса…</p>'; return; }
+      const rows = g.compare.slice().sort((a, b) => (b.feasible - a.feasible) || (a.best.effort - b.best.effort));
+      g.compare = rows;
+      box.innerHTML = '<h3>Корпуса под задачу</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Корпус</th><th>Итог</th><th>Объём</th><th>Трудоёмкость</th><th>Состав</th><th></th></tr></thead><tbody>'
+        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || pretty(r.casingId))}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
+        + '</tbody></table></div><p class="muted">Сначала подходящие, затем по меньшей трудоёмкости.</p>';
+      return;
+    }
+    const r = g.result;
+    if (!r) { box.innerHTML = ''; return; }
+    if (!r.best) { box.innerHTML = '<p class="effect-bad ord-note">Не найдено ни одного реагента под заданные ограничения. Выберите другую «Сложность получения» или уберите исключения.</p>'; return; }
+    const b = r.best;
+    let html = resultBlock(b, 'res:0', b.feasible ? '✓ Смесь найдена' : '✗ Все требования выполнить нельзя: ближайший вариант');
+    if (b.feasible && g.obj.kind !== 'max' && g.maxSteps == null) {
+      html += r.escalated
+        ? `<p class="ord-note effect-bad">Самый дешёвый крафт нужного эффекта не даёт. Предложен более сложный вариант: ${esc(stepsText(r.neededSteps))}.</p>`
+        : `<p class="muted ord-note">Это самый дешёвый вариант: ${esc(stepsText(r.neededSteps))}.</p>`;
+    }
+    if (!b.feasible && r.limits && r.limits.length) {
+      html += '<p class="muted">Предел для этого корпуса: ' + r.limits.map(l => `${esc(C.REQ[l.metric].label)} — ${fmt(l.value, 2)}`).join('; ') + '. Попробуйте «Подобрать корпус».</p>';
+    }
+    if (r.cheaper) html += `<details class="ord-details"><summary>Что дал бы более дешёвый крафт (не подходит)</summary><div class="my-row"><div>✗ ${esc(mixText(r.cheaper.mix))} <small class="muted">· объём ${fmt(r.cheaper.volume, 0)}, трудоёмкость ${fmt(r.cheaper.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:cheap">Применить</button></div><ul class="reagent-effects-detail">${r.cheaper.checks.filter(c => !c.ok).map(checkLine).join('')}</ul></details>`;
+    if (r.alternatives.length) {
+      html += '<details class="ord-details"><summary>Другие варианты (' + r.alternatives.length + ')</summary>' + r.alternatives.map((a, i) =>
+        `<div class="my-row"><div>${a.feasible ? '✓' : '✗'} ${esc(mixText(a.mix))} <small class="muted">· объём ${fmt(a.volume, 0)}, трудоёмкость ${fmt(a.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:${i + 1}">Применить</button></div>`).join('') + '</details>';
+    }
+    html += '<p class="muted ord-note">Если несколько реагентов задают тип огня, берётся последний в списке (как в игре). Найдено за ' + Math.round(r.ms) + ' мс на последней ступени, проверено смесей: ' + r.evaluations + '.</p>';
+    box.innerHTML = html;
   }
 })();

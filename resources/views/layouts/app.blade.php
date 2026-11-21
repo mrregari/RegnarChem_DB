@@ -7,6 +7,18 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
+    @php
+    $sourceContext = request()->routeIs(
+        'loadouts.*',
+        'equipment-items.*',
+        'tools.maps',
+        'tools.ordnance'
+    ) ? 'equipment' : 'chemistry';
+
+    $sourceContextLabel = $sourceContext === 'equipment'
+        ? 'предметы и снаряжение'
+        : 'химикаты и реакции';
+    @endphp
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
             <a class="brand" href="{{ route('home') }}"><span class="brand-mark">◈</span> NT<span class="brand-light">/TACTICAL</span><small>DATABASE v1.0</small></a>
@@ -42,46 +54,50 @@
         @if($errors->any()) <div class="notice notice-error" role="alert">{{ $errors->first() }}</div> @endif
         <div class="app-layout">
             <section class="page-content">@yield('content')</section>
-            <aside class="source-sidebar" aria-label="Выбор игрового форка">
-                <div class="sidebar-kicker">SOURCE CONTROL // 01</div>
-                <h2>Игровой форк</h2>
-                <p class="sidebar-copy">Фильтр отдельно для раздела: {{ $sourceContextLabel ?? 'каталог' }}.</p>
-                <form action="{{ route('source.update') }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context ?? 'chemistry' }}">
-                    <label for="source-select">Текущий источник</label>
-                    <select id="source-select" name="source" onchange="this.form.submit()">
-                        <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>
-                        @foreach($sources as $source)
-                            <option value="{{ $source['key'] }}" @selected($selectedSource === $source['key'])>{{ $source['label'] }} ({{ $source['count'] ?? $source['reagents'] }})</option>
-                        @endforeach
-                    </select>
-                    <button class="button button-small" type="submit">Применить форк</button>
-                </form>
-                <div class="selected-fork-card" style="--fork-color: {{ $sources->firstWhere('key', $selectedSource)['color'] ?? '#a6e073' }}">
-                    <span class="fork-indicator"></span>
-                    <strong>{{ $selectedSourceLabel ?? 'Все игровые форки' }}</strong>
-                    @if($selectedSource)
-                        <span>{{ number_format($sources->firstWhere('key', $selectedSource)['count'] ?? 0) }} записей</span>
-                        <span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} {{ ($context ?? 'chemistry') === 'equipment' ? 'предметов' : 'реакций' }}</span>
-                    @else
-                        <span>Объединённая база</span>
-                        <span>Общий поиск по источникам</span>
-                    @endif
-                </div>
-                <div class="sidebar-tools">
-                    <div class="sidebar-kicker">TOOLS // 02</div>
-                    <a href="{{ route('reagents.index') }}">◈ Каталог химикатов</a>
-                    <a href="{{ route('reactions.index') }}">⚗ Калькулятор рецептов</a>
-                    <a href="{{ route('equipment-items.index') }}">▣ Каталог брони и оружия</a>
-                    <a href="{{ route('loadouts.index') }}">⌘ Сохранённые билды</a>
-                    <a href="{{ route('tools.trees') }}">⌘ Деревья синтеза</a>
-                    <a href="{{ route('tools.botany') }}">♧ Ботаника</a>
-                    <a href="{{ route('tools.medbay') }}">＋ What Heals? / Медбей</a>
-                    <a href="{{ route('tools.antag') }}">☠ Антагонист</a>
-                    <a href="{{ route('tools.maps') }}">▦ Карта предметов</a>
-                    <a href="{{ route('tools.ordnance') }}">◉ Ордна́нс / взрывчатка</a>
-                </div>
-                <div class="sidebar-foot">Локальная база · фильтр хранится отдельно для каждой вкладки</div>
-            </aside>
+            @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'loadouts.index', 'loadouts.show', 'equipment-items.index', ], true))
+                <aside class="source-sidebar" aria-label="Выбор игрового форка">
+                    <div class="sidebar-kicker">SOURCE CONTROL // 01</div>
+                    <h2>Игровой форк</h2>
+                    <p class="sidebar-copy">
+                        Фильтр отдельно для раздела: {{ $sourceContextLabel }}.
+                    </p>
+                    <form action="{{ route('source.update') }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
+                        <label for="source-select">Текущий источник</label>
+                        <select id="source-select" name="source" onchange="this.form.submit()">
+                            <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>
+                            @foreach($sources as $source)
+                                <option value="{{ $source['key'] }}" @selected($selectedSource === $source['key'])>{{ $source['label'] }} ({{ $source['count'] ?? $source['reagents'] }})</option>
+                            @endforeach
+                        </select>
+                        <button class="button button-small" type="submit">Применить форк</button>
+                    </form>
+                    <div class="selected-fork-card" style="--fork-color: {{ $sources->firstWhere('key', $selectedSource)['color'] ?? '#a6e073' }}">
+                        <span class="fork-indicator"></span>
+                        <strong>{{ $selectedSourceLabel ?? 'Все игровые форки' }}</strong>
+                        @if($selectedSource)
+                            <span>{{ number_format($sources->firstWhere('key', $selectedSource)['count'] ?? 0) }} записей</span>
+                            <span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} {{ $sourceContext === 'equipment' ? 'предметов' : 'реакций' }}</span>
+                        @else
+                            <span>Объединённая база</span>
+                            <span>Общий поиск по источникам</span>
+                        @endif
+                    </div>
+                    <div class="sidebar-tools">
+                        <div class="sidebar-kicker">TOOLS // 02</div>
+                        <a href="{{ route('reagents.index') }}">◈ Каталог химикатов</a>
+                        <a href="{{ route('reactions.index') }}">⚗ Калькулятор рецептов</a>
+                        <a href="{{ route('equipment-items.index') }}">▣ Каталог брони и оружия</a>
+                        <a href="{{ route('loadouts.index') }}">⌘ Сохранённые билды</a>
+                        <a href="{{ route('tools.trees') }}">⌘ Деревья синтеза</a>
+                        <a href="{{ route('tools.botany') }}">♧ Ботаника</a>
+                        <a href="{{ route('tools.medbay') }}">＋ What Heals? / Медбей</a>
+                        <a href="{{ route('tools.antag') }}">☠ Антагонист</a>
+                        <a href="{{ route('tools.maps') }}">▦ Карта предметов</a>
+                        <a href="{{ route('tools.ordnance') }}">◉ Ордна́нс / взрывчатка</a>
+                    </div>
+                    <div class="sidebar-foot">Локальная база · фильтр хранится отдельно для каждой вкладки</div>
+                </aside>
+            @endif
         </div>
     </main>
     <footer class="site-footer"><div class="shell">NANOTRASEN // ТАКТИЧЕСКИЙ АРХИВ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>

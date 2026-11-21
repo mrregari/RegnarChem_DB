@@ -72,4 +72,65 @@ test('исключённый реагент не используется', () =
   const r = C.solve(D, M15, false, [], { kind: 'max', metric: 'power' }, Object.assign({ exclude: new Set(['RMCOctogen']) }, OPT));
   assert.ok(!('RMCOctogen' in r.best.mix));
 });
+
+// ── операторы требований, форма огня, сбивание с ног, стены ──
+test('оператор «точно»: мощность 150 ±1', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'power', op: 'eq', value: 150 }], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible && Math.abs(r.best.stats.power - 150) <= 1, 'мощность ' + r.best.stats.power);
+});
+test('оператор «не больше»: без осколков и без волны', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'shards', op: 'max', value: 0 }, { metric: 'blastRadius', op: 'max', value: 0 }, { metric: 'power', op: 'min', value: 1 }], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible); assert.strictEqual(r.best.stats.shards, 0); assert.strictEqual(r.best.stats.hasBlast, false);
+});
+test('форма огня «ромб» на звёздном корпусе не допускает интенсивности выше порога звезды', () => {
+  const diamond = { metric: 'shape', value: 'diamond' };
+  const ok = C.solve(D, MORTAR, false, [{ metric: 'fireIntensity', op: 'min', value: 25 }, diamond], { kind: 'volume' }, OPT);
+  assert.ok(ok.best.feasible && !ok.best.stats.star, 'интенсивность 25 с ромбом достижима');
+  const bad = C.solve(D, MORTAR, false, [{ metric: 'fireIntensity', op: 'min', value: 40 }, diamond], { kind: 'volume' }, OPT);
+  assert.strictEqual(bad.best.feasible, false);
+  const star = C.solve(D, MORTAR, false, [{ metric: 'fireIntensity', op: 'min', value: 40 }, { metric: 'shape', value: 'star' }], { kind: 'volume' }, OPT);
+  assert.ok(star.best.feasible && star.best.stats.star);
+});
+test('радиус сбивания с ног: на границе воин лежит ровно 2 с, дальше меньше', () => {
+  const st = C.stats(D, { RMCANFO: 100, RMCCyclonite: 80 }, M15, false), w = D.targets.find(t => t.id === D.formula.knockdownRef);
+  const r = C.knockdownRadius(D, st, 2, w.id), at = d => C.knockSeconds(D, C.blastAt(D, st, d) * w.coefficient, w);
+  assert.ok(r > 4 && r < 4.5, 'радиус ' + r); assert.ok(at(r - 0.01) >= 2 - 1e-9); assert.ok(at(r + 0.02) < 2);
+});
+test('радиус разрушения смоляной стены: на границе урон равен прочности', () => {
+  const st = C.stats(D, { RMCANFO: 100, RMCCyclonite: 80 }, M15, false), s = D.structures.find(x => x.id === D.formula.wallRef);
+  const r = C.structureRadius(D, st, s.id);
+  assert.ok(Math.abs(C.blastAt(D, st, r) * s.coefficient - s.hp) < 1e-6, 'урон на границе');
+});
+test('подбор по требованию «сбивать с ног»: радиус выполнен', () => {
+  const req = { metric: 'knockdown', op: 'min', value: 4, seconds: 2, target: D.formula.knockdownRef };
+  const r = C.solve(D, M15, false, [req], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible); assert.ok(C.knockdownRadius(D, r.best.stats, 2, D.formula.knockdownRef) >= 4 - 1e-9);
+});
+test('подбор по требованию «разрушать стену»: радиус выполнен', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'wall', op: 'min', value: 3, structure: D.formula.wallRef }], { kind: 'volume' }, OPT);
+  assert.ok(r.best.feasible); assert.ok(C.structureRadius(D, r.best.stats, D.formula.wallRef) >= 3 - 1e-9);
+});
+
+// ── «сначала самое дешёвое» ──
+test('простой эффект получается из реагентов с короткой цепочкой и без «эскалации»', () => {
+  const r = C.solveAuto(D, M15, false, [{ metric: 'power', op: 'min', value: 80 }], { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible); assert.strictEqual(r.escalated, false); assert.ok(r.neededSteps <= 2, 'шагов ' + r.neededSteps);
+});
+test('сложный эффект: радиус волны ≥ 8 в M15 требует более сложного крафта, и это отмечено', () => {
+  const r = C.solveAuto(D, M15, false, [{ metric: 'blastRadius', op: 'min', value: 8 }], { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible, 'решение найдено'); assert.strictEqual(r.escalated, true); assert.ok(r.neededSteps > 4, 'шагов ' + r.neededSteps);
+  assert.ok(r.cheaper && !r.cheaper.feasible, 'дешёвый вариант показан как не подходящий');
+});
+test('результат дешёвой ступени не дороже результата более сложной', () => {
+  const reqs = [{ metric: 'power', op: 'min', value: 100 }];
+  const cheap = C.solve(D, M15, false, reqs, { kind: 'effort' }, Object.assign({ maxSteps: 2 }, OPT)).best;
+  const any = C.solve(D, M15, false, reqs, { kind: 'effort' }, Object.assign({ maxSteps: 10 }, OPT)).best;
+  assert.ok(any.effort <= cheap.effort + 1e-6, 'при большем выборе не хуже');
+});
+test('карточка характеристик: «волны нет» и пояснение при радиусе ≤ 1', () => {
+  const st = C.stats(D, { RMCANFO: 5 }, M15, false), card = C.specCard(D, M15, st, false, {});
+  const blast = card.find(l => l.key === 'blast'); assert.strictEqual(blast.value, 'волны нет'); assert.ok(/осколки и огонь/.test(blast.note));
+  assert.ok(/дробящий \+ ожоги/.test(card.find(l => l.key === 'epicenter').note));
+});
+
 console.log('\nПройдено тестов: ' + passed);
