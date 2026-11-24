@@ -31,8 +31,8 @@
     knock: { op: 'any', value: 4, seconds: 2, target: 'CMXenoWarrior' }, wall: { op: 'any', value: 3, structure: 'WallXenoResin' },
   });
   const S = { craft: { n: 10, what: 'all' }, casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
-  goal: { spec: blankSpec(), kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
-  sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
+    goal: { spec: blankSpec(), kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
+    sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, pin: null };
 
   // ─────────── русские названия (словарь с сервера; код реагента никогда не показывается) ───────────
   const pretty = id => String(id).replace(/^(RMC|CM|Xeno)+/, '').replace(/([a-zа-я0-9])([A-ZА-Я])/g, '$1 $2').trim() || String(id);
@@ -48,8 +48,8 @@
   // ─────────── загрузка ───────────
   fetch(app.dataset.src, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(data => { D = data; init();})
-    .catch(e => { console.error('Ошибка инициализации калькулятора:', e); app.innerHTML = '<p class="muted">Ошибка калькулятора: ' + esc(e.message) + '</p>'; });
+    .then(data => { D = data; init(); })
+    .catch(e => { app.innerHTML = '<p class="muted">Не удалось загрузить данные калькулятора: ' + esc(e.message) + '</p>'; });
 
   function init() {
     const fillable = C.fillableCasings(D);
@@ -504,15 +504,15 @@
     const c = casing(), t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
     const P = (label, mod, obj, kills) => ({ label, obj: obj || { kind: 'effort' }, kills: kills || [], spec: (() => { const s = blankSpec(); mod(s); return s; })() });
     return [
-      P('Макс. радиус волны', () => {}, { kind: 'max', metric: 'blastRadius' }),
-      P('Макс. мощность', () => {}, { kind: 'max', metric: 'power' }),
-      P('Радиус ≥ 6', s => { s.blast = { op: 'min', value: 6 }; }),
-      P('Огонь без волны', s => { s.blast = { op: 'none', value: 0 }; s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
-      P('Макс. огонь', s => { s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
-      P('Макс. осколки', s => { s.shards = { op: 'min', value: c.shards }; s.power = { op: 'min', value: 1 }; }),
-      P('Сбить ≥ 4 кл.', s => { s.knock = { op: 'min', value: 4, seconds: 2, target: D.formula.knockdownRef }; }),
-      P('Стена ≥ 3 кл.', s => { s.wall = { op: 'min', value: 3, structure: D.formula.wallRef }; }),
-      P('Убить на дистанции', () => {}, { kind: 'effort' }, [{ metric: 'kill', target: t.id, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }]),
+      P('Максимальный радиус волны', () => {}, { kind: 'max', metric: 'blastRadius' }),
+      P('Максимальная мощность', () => {}, { kind: 'max', metric: 'power' }),
+      P('Радиус волны не меньше 6', s => { s.blast = { op: 'min', value: 6 }; }),
+      P('Зажигательная: без волны, огонь на потолке', s => { s.blast = { op: 'none', value: 0 }; s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
+      P('Огонь на потолке корпуса', s => { s.fire = { mode: 'set' }; s.fireI = { op: 'min', value: c.fi[1] }; s.fireR = { op: 'min', value: c.fr[1] }; s.fireD = { op: 'min', value: c.fd[1] }; }),
+      P('Осколочная: осколки на пределе', s => { s.shards = { op: 'min', value: c.shards }; s.power = { op: 'min', value: 1 }; }),
+      P('Сбить воина с ног на 4+ клетках', s => { s.knock = { op: 'min', value: 4, seconds: 2, target: D.formula.knockdownRef }; }),
+      P('Разрушить смоляную стену на 3+ клетках', s => { s.wall = { op: 'min', value: 3, structure: D.formula.wallRef }; }),
+      P('Убить цель на дистанции', () => {}, { kind: 'effort' }, [{ metric: 'kill', target: t.id, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }]),
     ];
   }
 
@@ -526,24 +526,13 @@
   }
   const isSet = t => t.op !== 'any';
 
-  function tile(key, label, hint, body, enabled, set) {
-    return `<div class="goal-tile${enabled ? ' is-enabled' : ''}${set ? ' is-set' : ''}">
-      <label class="goal-tile-toggle"><input type="checkbox" data-goal-enable="${key}"${enabled ? ' checked' : ''}> <small>${esc(label)}</small></label>
-      <div class="goal-tile-body"${enabled ? '' : ' style="display:none"'}>${body}<em>${esc(hint)}</em></div></div>`;
-  }
-
-  function enabledFromSpec(sp) {
-    return {
-      power: sp.power.op !== 'any', falloff: sp.falloff.op !== 'any',
-      blast: sp.blast.op !== 'any', epicenter: sp.epicenter.op !== 'any', shards: sp.shards.op !== 'any',
-      fire: sp.fire.mode !== 'any' || sp.shape !== 'any',
-      knock: sp.knock.op !== 'any', wall: sp.wall.op !== 'any',
-    };
+  function tile(label, hint, body, set) {
+    return `<div class="goal-tile${set ? ' is-set' : ''}"><small>${esc(label)}</small>${body}<em>${esc(hint)}</em></div>`;
   }
 
   function renderGoalForm() {
     const g = S.goal, sp = g.spec, c = casing(), F = D.formula;
-    $('#goal-presets').innerHTML = `<label class="goal-presets-label" for="goal-preset-select">Быстрый выбор</label><select id="goal-preset-select" class="goal-preset-select">${presets().map((p, i) => `<option value="${i}">${esc(p.label)}</option>`).join('')}</select><button type="button" class="button button-outline button-small goal-preset-apply" data-goal-preset="apply">Применить</button>`;
+    $('#goal-presets').innerHTML = '<span class="muted">Быстрый выбор:</span> ' + presets().map((p, i) => `<button type="button" class="button button-outline button-small" data-goal-preset="${i}">${esc(p.label)}</button>`).join(' ');
 
     const fireBody = `<div class="goal-ctl"><select data-g="fire.mode" aria-label="Огонь">${selOpts([['any', 'не важно'], ['none', 'без огня'], ['set', 'задать']], sp.fire.mode)}</select>
         <select data-g="shape" aria-label="Форма огня">${selOpts([['any', 'форма любая'], ['diamond', 'ромб'], ['star', 'звезда']], sp.shape)}</select></div>`
@@ -560,14 +549,14 @@
       <div class="goal-sub"><span>что</span><select data-g="wall.structure">${selOpts(D.structures.map(s => [s.id, cap(sName(s.id))]), sp.wall.structure)}</select></div>`;
 
     $('#goal-tiles').innerHTML = [
-      tile('power', 'Мощность', 'потолок корпуса ' + fmt(c.maxP, 0), numCtl('power', sp.power), g.enabled.power, isSet(sp.power)),
-      tile('falloff', 'Спад', `база ${fmt(c.base, 0)}, минимум ${fmt(c.minF, 0)}${S.damp ? ', гаситель ×2' : ''}`, numCtl('falloff', sp.falloff), g.enabled.falloff, isSet(sp.falloff)),
-      tile('blast', 'Радиус волны, кл.', 'без волны, если радиус ≤ 1', numCtl('blast', sp.blast, [['none', 'волны нет']]), g.enabled.blast, isSet(sp.blast)),
-      tile('epicenter', 'Урон в эпицентре', 'дробящий + ожоги; ' + fmt(F.damagePerIntensity / F.intensityDivisor, 0) + ' × мощность', numCtl('epicenter', sp.epicenter), g.enabled.epicenter, isSet(sp.epicenter)),
-      tile('shards', 'Осколки', 'предел корпуса ' + c.shards, numCtl('shards', sp.shards), g.enabled.shards, isSet(sp.shards)),
-      tile('fire', 'Огонь: интенсивность / охват / длительность', `потолок ${fmt(c.fi[1], 0)} / ${fmt(c.fr[1], 0)} / ${fmt(c.fd[1], 0)} с${c.star ? '; звезда при интенсивности > ' + F.starIntensity : ''}`, fireBody, g.enabled.fire, sp.fire.mode !== 'any' || sp.shape !== 'any'),
-      tile('knock', 'Сбивает с ног', 'цель лежит не меньше указанного времени', knockBody, g.enabled.knock, sp.knock.op !== 'any'),
-      tile('wall', 'Разрушает конструкции', 'по порогу прочности конструкции', wallBody, g.enabled.wall, sp.wall.op !== 'any'),
+      tile('Мощность', 'потолок корпуса ' + fmt(c.maxP, 0), numCtl('power', sp.power), isSet(sp.power)),
+      tile('Спад', `база ${fmt(c.base, 0)}, минимум ${fmt(c.minF, 0)}${S.damp ? ', гаситель ×2' : ''}`, numCtl('falloff', sp.falloff), isSet(sp.falloff)),
+      tile('Радиус волны, кл.', 'без волны, если радиус ≤ 1', numCtl('blast', sp.blast, [['none', 'волны нет']]), isSet(sp.blast)),
+      tile('Урон в эпицентре', 'дробящий + ожоги; ' + fmt(F.damagePerIntensity / F.intensityDivisor, 0) + ' × мощность', numCtl('epicenter', sp.epicenter), isSet(sp.epicenter)),
+      tile('Осколки', 'предел корпуса ' + c.shards, numCtl('shards', sp.shards), isSet(sp.shards)),
+      tile('Огонь: интенсивность / охват / длительность', `потолок ${fmt(c.fi[1], 0)} / ${fmt(c.fr[1], 0)} / ${fmt(c.fd[1], 0)} с${c.star ? '; звезда при интенсивности > ' + F.starIntensity : ''}`, fireBody, sp.fire.mode !== 'any' || sp.shape !== 'any'),
+      tile('Сбивает с ног', 'цель лежит не меньше указанного времени', knockBody, sp.knock.op !== 'any'),
+      tile('Разрушает конструкции', 'по порогу прочности конструкции', wallBody, sp.wall.op !== 'any'),
     ].join('');
 
     $('#goal-kills').innerHTML = g.kills.map((k, i) => `
@@ -602,18 +591,12 @@
       if (t.op === 'none') { out.push(Object.assign({ metric, op: 'max', value: 0 }, extra)); return; }
       out.push(Object.assign({ metric, op: t.op, value: Number(t.value) || 0 }, extra));
     };
-    if (g.enabled.power) num('power', sp.power);
-    if (g.enabled.falloff) num('falloff', sp.falloff);
-    if (g.enabled.blast) num('blastRadius', sp.blast);
-    if (g.enabled.epicenter) num('epicenter', sp.epicenter);
-    if (g.enabled.shards) num('shards', sp.shards);
-    if (g.enabled.fire) {
-      if (sp.fire.mode === 'none') out.push({ metric: 'fireIntensity', op: 'max', value: 0 });
-      if (sp.fire.mode === 'set') { num('fireIntensity', sp.fireI); num('reach', sp.fireR); num('fireDuration', sp.fireD); }
-      if (sp.shape !== 'any') out.push({ metric: 'shape', value: sp.shape });
-    }
-    if (g.enabled.knock && sp.knock.op !== 'any') out.push({ metric: 'knockdown', op: sp.knock.op === 'none' ? 'max' : 'min', value: sp.knock.op === 'none' ? 0 : Number(sp.knock.value) || 0, seconds: Number(sp.knock.seconds) || 2, target: sp.knock.target });
-    if (g.enabled.wall && sp.wall.op !== 'any') out.push({ metric: 'wall', op: sp.wall.op === 'none' ? 'max' : 'min', value: sp.wall.op === 'none' ? 0 : Number(sp.wall.value) || 0, structure: sp.wall.structure });
+    num('power', sp.power); num('falloff', sp.falloff); num('blastRadius', sp.blast); num('epicenter', sp.epicenter); num('shards', sp.shards);
+    if (sp.fire.mode === 'none') out.push({ metric: 'fireIntensity', op: 'max', value: 0 });
+    if (sp.fire.mode === 'set') { num('fireIntensity', sp.fireI); num('reach', sp.fireR); num('fireDuration', sp.fireD); }
+    if (sp.shape !== 'any') out.push({ metric: 'shape', value: sp.shape });
+    if (sp.knock.op !== 'any') out.push({ metric: 'knockdown', op: sp.knock.op === 'none' ? 'max' : 'min', value: sp.knock.op === 'none' ? 0 : Number(sp.knock.value) || 0, seconds: Number(sp.knock.seconds) || 2, target: sp.knock.target });
+    if (sp.wall.op !== 'any') out.push({ metric: 'wall', op: sp.wall.op === 'none' ? 'max' : 'min', value: sp.wall.op === 'none' ? 0 : Number(sp.wall.value) || 0, structure: sp.wall.structure });
     g.kills.forEach(k => out.push(Object.assign({}, k)));
     return out;
   }
@@ -628,11 +611,11 @@
     root.addEventListener('click', e => {
       const g = S.goal;
       const p = e.target.closest('[data-goal-preset]');
-      if (p) { const select = $('#goal-preset-select'); const index = select ? Number(select.value) : 0; const pr = presets()[index]; if (!pr) return; g.spec = pr.spec; g.enabled = enabledFromSpec(pr.spec); g.kills = pr.kills; g.obj = pr.obj; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); runGoal(); return; }
+      if (p) { const pr = presets()[+p.dataset.goalPreset]; g.spec = pr.spec; g.kills = pr.kills; g.obj = pr.obj; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); runGoal(); return; }
       const rm = e.target.closest('[data-goal-kill-remove]');
       if (rm) { g.kills.splice(+rm.dataset.goalKillRemove, 1); resetGoalResult(); renderGoalForm(); renderGoalResult(); return; }
       if (e.target.closest('#goal-add-kill')) { g.kills.push({ metric: 'kill', target: S.target, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }); renderGoalForm(); return; }
-      if (e.target.closest('#goal-clear')) { g.spec = blankSpec(); g.enabled = enabledFromSpec(g.spec); g.kills = []; g.obj = { kind: 'effort' }; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); return; }
+      if (e.target.closest('#goal-clear')) { g.spec = blankSpec(); g.kills = []; g.obj = { kind: 'effort' }; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); return; }
       if (e.target.closest('#goal-run')) { runGoal(); return; }
       if (e.target.closest('#goal-compare')) { runCompare(); return; }
       const ap = e.target.closest('[data-goal-apply]');
@@ -643,7 +626,6 @@
     });
     root.addEventListener('change', e => {
       const g = S.goal, t = e.target;
-      if (t.dataset.goalEnable) { g.enabled[t.dataset.goalEnable] = t.checked; resetGoalResult(); renderGoalForm(); renderGoalResult(); return; }
       if (t.id === 'goal-obj') { g.obj = t.value.startsWith('max:') ? { kind: 'max', metric: t.value.slice(4) } : { kind: t.value }; return; }
       if (t.id === 'goal-steps') { g.maxSteps = t.value === '' ? null : parseInt(t.value, 10); return; }
       if (t.dataset.goalExcl !== undefined) { t.checked ? g.exclude.add(t.dataset.goalExcl) : g.exclude.delete(t.dataset.goalExcl); return; }
