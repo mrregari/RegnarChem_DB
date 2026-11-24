@@ -48,8 +48,8 @@
   // ─────────── загрузка ───────────
   fetch(app.dataset.src, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(data => { D = data; init(); })
-    .catch(e => { app.innerHTML = '<p class="muted">Не удалось загрузить данные калькулятора: ' + esc(e.message) + '</p>'; });
+    .then(data => { D = data; init();})
+    .catch(e => { console.error('Ошибка инициализации калькулятора:', e); app.innerHTML = '<p class="muted">Ошибка калькулятора: ' + esc(e.message) + '</p>'; });
 
   function init() {
     const fillable = C.fillableCasings(D);
