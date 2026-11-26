@@ -95,7 +95,14 @@ class ReagentController extends Controller
         abort_unless($reagent->status === 'published' || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
 
         $source = ForkContext::selected(request());
-        abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
+        $ordnancePanel = request()->boolean('ordnance_panel');
+        if ($ordnancePanel && $reagent->status === 'published') {
+            // Ordnance cards are tied to the SS14 dataset and may refer to a reagent
+            // outside the independently selected chemistry fork. Keep the detail public-only.
+            $source = $reagent->source_fork ?: $source;
+        } else {
+            abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
+        }
         $reagent->load(['category', 'user', 'comments.user', 'reactions' => fn ($query) => $query->where('status', 'published')->visibleInFork($source)->with('resultReagent')]);
         $ingredientNames = Reagent::whereIn('id', $reagent->reactions->flatMap(fn ($reaction) => array_keys($reaction->ingredients ?? []))->unique())
             ->pluck('name', 'id');

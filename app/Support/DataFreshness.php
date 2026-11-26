@@ -38,9 +38,9 @@ final class DataFreshness
     /** Скрипт лежит в tools/extractors (вместе с config.py); иначе используется старое место в корне проекта. */
     public static function script(string $name): string
     {
-        $hidden = base_path('tools/extractors/'.$name);
+        $hidden = base_path('tools/extractors/' . $name);
 
-        return (is_file($hidden) && is_file(base_path('tools/extractors/config.py'))) ? $hidden : base_path($name);
+        return is_file($hidden) ? $hidden : base_path($name);
     }
 
     public static function python(): string

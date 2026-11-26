@@ -111,16 +111,6 @@
         form.requestSubmit();
     });
 
-    // Переход по страницам без перезагрузки
-    pagination.addEventListener('click', event => {
-        const link = event.target.closest('a');
-
-        if (!link) return;
-
-        event.preventDefault();
-        filterCatalog(link.href);
-    });
-
     // Кнопки «Назад» и «Вперёд» браузера
     window.addEventListener('popstate', () => {
         const params = new URL(location.href).searchParams;

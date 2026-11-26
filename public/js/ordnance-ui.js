@@ -48,7 +48,7 @@
   // ─────────── загрузка ───────────
   fetch(app.dataset.src, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-    .then(data => { D = data; init(); })
+    .then(data => { D = data; window.__ordReagentMeta = D.reagentMeta || {}; init(); })
     .catch(e => { app.innerHTML = '<p class="muted">Не удалось загрузить данные калькулятора: ' + esc(e.message) + '</p>'; });
 
   function init() {
@@ -97,18 +97,18 @@
 </section>
 
 <section class="panel ord-panel"><h2>Урон и симуляция взрыва</h2>
-  <div class="ord-controls">
-    <label>Цель<select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></label>
-    <label>Дистанция: <b id="ord-dist-v"></b> кл.<input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></label>
-    <label>В огне: <b id="ord-in-v"></b> с<input type="range" id="ord-in" min="0" max="30" step="1" value="${S.secIn}"></label>
-    <label>Горит после: <b id="ord-after-v"></b> с<input type="range" id="ord-after" min="0" max="30" step="1" value="${S.secAfter}"></label>
-  </div>
-  <div id="ord-outcome" class="ord-stats"></div>
-  <canvas id="ord-chart" class="ord-canvas" height="220"></canvas>
   <h3>Симуляция на местности</h3>
   <canvas id="ord-sim" class="ord-canvas ord-sim" width="420" height="420"></canvas>
   <div id="ord-sim-info" class="muted ord-note">Наведите курсор на клетку: покажу расстояние, урон взрыва и огня.</div>
   <div id="ord-sim-legend" class="ord-legend"></div>
+  <div class="ord-controls">
+    <div><label style=" display: flex; align-items: center;">Цель</label><select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></div>
+    <div><label style=" display: flex; align-items: center;">Дистанция: <b id="ord-dist-v"></b> кл.</label><input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></div>
+    <div><label style=" display: flex; align-items: center;">В огне: <b id="ord-in-v"></b> с</label><input type="range" id="ord-in" min="0" max="30" step="1" value="${S.secIn}"></div>
+    <div><label style=" display: flex; align-items: center;">Горит после: <b id="ord-after-v"></b> с</label><input type="range" id="ord-after" min="0" max="30" step="1" value="${S.secAfter}"></div>
+  </div>
+  <div id="ord-outcome" class="ord-stats"></div>
+  <canvas id="ord-chart" class="ord-canvas" height="220"></canvas>
 </section>
 
 <section class="panel ord-panel ord-span" id="ord-craft"><h2>Древо синтеза</h2>
@@ -155,7 +155,7 @@
     $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); resetGoalResult(); $('#sfixed').max = casing().vol; renderAll(); };
     $('#ord-damp').onchange = e => { S.damp = e.target.checked; resetGoalResult(); renderAll(); };
     $('#ord-reset').onclick = () => { S.mix = {}; S.pin = null; renderAll(); };
-    $('#ord-add').onchange = e => { if (e.target.value) { S.mix[e.target.value] = Math.min(10, casing().vol - used()); clampMix(); renderAll(); } };
+    $('#ord-add').onchange = e => { if (e.target.value) addMix(e.target.value); };
     $('#ord-target').onchange = e => { S.target = e.target.value; renderOutcome(); };
     for (const [id, key] of [['ord-dist', 'dist'], ['ord-in', 'secIn'], ['ord-after', 'secAfter']]) {
       $('#' + id).oninput = e => { S[key] = parseFloat(e.target.value); renderOutcome(); };
@@ -182,6 +182,23 @@
     $('#craft-what').onchange = e => { S.craft.what = e.target.value; renderCraft(true); };
   }
 
+  function addMix(id) { if (!id || !(id in D.reagents)) return; const current=S.mix[id]||0; S.mix[id]=Math.min(current+10, casing().vol-used()+current); clampMix(); renderAll(); }
+
+  // Карточки создаются только для реагентов конкретной смеси (сборщик/подбор/рецепт).
+  function reagentCard(id, amount) {
+    if (!D.reagents[id]) return '';
+    const meta = (D.reagentMeta || {})[id] || {};
+    const rawColor = meta.color || D.reagents[id].color || '';
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '';
+    const style = color ? ` style="--ord-reagent-color:${color}"` : '';
+    const quantity = Number.isFinite(Number(amount)) ? `<span class="ord-reagent-card-amount">${fmt(Number(amount), 0)} ед.</span>` : '';
+    return `<button type="button" class="ord-reagent-card" data-ord-reagent="${esc(id)}"${style} title="Открыть карточку ${esc(name(id))}"><span class="ord-reagent-card-name">${esc(name(id))}</span><span class="ord-reagent-card-color"><i class="ord-reagent-swatch"></i>${color ? esc(color) : 'Цвет не указан'}</span>${quantity}</button>`;
+  }
+  function reagentCards(mix) {
+    const ids = Object.keys(mix || {}).filter(id => Number(mix[id]) > 0).sort((a, b) => Number(mix[b]) - Number(mix[a]));
+    return ids.length ? `<div class="ord-reagent-cards">${ids.map(id => reagentCard(id, mix[id])).join('')}</div>` : '';
+  }
+
   function renderAll() {
     $('#ord-casing').value = S.casing;
     renderMix(); renderStats(); renderOutcome(); renderSurface(); renderRecipes(); renderGoalForm(); renderGoalResult(); renderCraft();
@@ -203,7 +220,7 @@
     $('#ord-mix').innerHTML = ids.length ? ids.map(id => {
       const rmax = rowMax(id);
       return `
-      <div class="ord-row" data-mix="${esc(id)}"><span class="ord-rname">${esc(name(id))}</span>
+      <div class="ord-row" data-mix="${esc(id)}">${reagentCard(id)}
         <input type="range" min="0" max="${rmax}" step="1" value="${S.mix[id]}" style="--p:${fillPct(id, rmax)}%" aria-label="${esc(name(id))}">
         <input type="number" min="0" max="${rmax}" step="1" value="${S.mix[id]}" aria-label="Количество">
         <button type="button" class="button button-outline button-small" data-remove="${esc(id)}" aria-label="Убрать">✕</button></div>`;
@@ -433,8 +450,8 @@
     SIM = { sim, cell, R, t, st };
     const cnt = sim.stateCount;
     $('#ord-sim-legend').innerHTML = [
-      ['rgb(92,255,157)', 'урон ниже крита'], ['rgb(224,150,60)', `крит: ${cnt.crit} кл.`], ['rgb(214,90,90)', `смерть: ${cnt.dead} кл.`], [flame, `огонь: ${sim.fireCount} кл.${st.star ? ' (звезда, схема)' : (st.fireIntensity ? ' (ромб)' : '')}`],
-    ].map(([c, l]) => `<span><i style="background:${esc(c)}"></i>${esc(l)}</span>`).join('') + `<span class="muted">цель: ${esc(tName(t.id))}; в огне ${S.secIn} с, горит после ${S.secAfter} с; открытая местность</span>`;
+      ['rgb(92,255,157)', 'урон ниже крита'], ['rgb(224,150,60)', `Крит: ${cnt.crit} кл.`], ['rgb(214,90,90)', `Мгновенная смерть: ${cnt.dead} кл.`], [flame, `Огонь: ${sim.fireCount} кл.${st.star ? ' (звезда, схема)' : (st.fireIntensity ? ' (ромб)' : '')}`],
+    ].map(([c, l]) => `<span><i style="background:${esc(c)}"></i>${esc(l)}</span>`).join('');
     if (!cv.dataset.bound) {
       cv.dataset.bound = '1';
       cv.addEventListener('mousemove', e => {
@@ -454,16 +471,17 @@
 
   function treeNode(n, depth) {
     const nm = esc(cname(n.id));
+    const card = reagentCard(n.id) || `<b>${nm}</b>`;
     if (n.base) {
       const tag = n.unknown ? 'рецепт в данных не найден' : (n.dispenser ? 'из раздатчика' : 'базовый реагент');
-      return `<li class="ord-leaf"><b>${nm}</b> — ${qty(n.need)} ед. <small class="muted">${tag}</small></li>`;
+      return `<li class="ord-leaf">${card} — ${qty(n.need)} ед. <small class="muted">${tag}</small></li>`;
     }
     const ex = [`${qty(n.batches)}× реакция → ${qty(n.produced)} ед.${n.surplus > 0 ? ', лишних ' + qty(n.surplus) : ''}`];
     if (n.minTemp != null) ex.push('температура от ' + qty(n.minTemp) + ' К');
     if (n.maxTemp != null) ex.push('температура до ' + qty(n.maxTemp) + ' К');
     if (n.cat) ex.push('катализатор: ' + Object.keys(n.cat).map(k => cname(k) + (n.cat[k] > 1 ? ' ×' + n.cat[k] : '')).join(', '));
     if (n.mixer) ex.push('аппарат: ' + [].concat(n.mixer).map(m => MIXER_RU[m] || m).join(', '));
-    return `<li><details${depth < 2 ? ' open' : ''}><summary><b>${nm}</b> — нужно ${qty(n.need)} ед. <small class="muted">${esc(ex.join(' · '))}</small></summary><ul class="ord-tree">${n.inputs.map(c => treeNode(c, depth + 1)).join('')}</ul></details></li>`;
+    return `<li><details${depth < 2 ? ' open' : ''}><summary>${card} — нужно ${qty(n.need)} ед. <small class="muted">${esc(ex.join(' · '))}</small></summary><ul class="ord-tree">${n.inputs.map(c => treeNode(c, depth + 1)).join('')}</ul></details></li>`;
   }
 
   function renderCraft(keepSelect) {
@@ -481,7 +499,7 @@
     const plan = C.craftPlan(D.craft, demand);
     const word = (n % 10 === 1 && n % 100 !== 11) ? 'гранату' : ((n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'гранаты' : 'гранат');
     let html = `<h3>Потребность на ${qty(n)} ${word}</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Реагент</th><th>На 1 гранату</th><th>На ${qty(n)}</th></tr></thead><tbody>`
-      + picked.map(k => `<tr><td>${esc(cname(k))}</td><td>${qty(S.mix[k])} ед.</td><td><b>${qty(demand[k])} ед.</b></td></tr>`).join('') + '</tbody></table></div>';
+      + picked.map(k => `<tr><td>${reagentCard(k) || esc(cname(k))}</td><td>${qty(S.mix[k])} ед.</td><td><b>${qty(demand[k])} ед.</b></td></tr>`).join('') + '</tbody></table></div>';
     html += '<h3>Как изготовить</h3><ul class="ord-tree ord-tree-root">' + picked.map(k => treeNode(C.craftTree(D.craft, k, demand[k]), 0)).join('') + '</ul>';
     if (plan.steps.length) {
       html += '<details class="ord-details"><summary>Общий порядок реакций (от простых к сложным), общие реагенты посчитаны вместе</summary><ol class="ord-steps">'
@@ -703,6 +721,7 @@
     return `<h3>${title}</h3>
       ${b.checks.length ? '<ul class="reagent-effects-detail">' + b.checks.map(checkLine).join('') + '</ul>' : ''}
       <div class="ord-pinhead"><b>${esc(mixText(b.mix))}</b> <button type="button" class="button" data-goal-apply="${applyKey}">Применить в сборщик</button></div>
+      ${reagentCards(b.mix)}
       <div class="ord-stats">${C.specCard(D, casing(), b.stats, S.damp, cardOpts()).map(l => cell(l.label, esc(l.value), l.note)).join('')}${cell('Объём', fmt(b.volume, 0) + ' / ' + fmt(casing().vol, 0))}${cell('Трудоёмкость', fmt(b.effort, 1), 'количество × сложность получения')}</div>`;
   }
 
@@ -714,7 +733,7 @@
       const rows = g.compare.slice().sort((a, b) => (b.feasible - a.feasible) || (a.best.effort - b.best.effort));
       g.compare = rows;
       box.innerHTML = '<h3>Корпуса под задачу</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Корпус</th><th>Итог</th><th>Объём</th><th>Трудоёмкость</th><th>Состав</th><th></th></tr></thead><tbody>'
-        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || pretty(r.casingId))}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
+        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || pretty(r.casingId))}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}${reagentCards(r.best.mix)}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
         + '</tbody></table></div><p class="muted">Сначала подходящие, затем по меньшей трудоёмкости.</p>';
       return;
     }
@@ -731,10 +750,10 @@
     if (!b.feasible && r.limits && r.limits.length) {
       html += '<p class="muted">Предел для этого корпуса: ' + r.limits.map(l => `${esc(C.REQ[l.metric].label)} — ${fmt(l.value, 2)}`).join('; ') + '. Попробуйте «Подобрать корпус».</p>';
     }
-    if (r.cheaper) html += `<details class="ord-details"><summary>Что дал бы более дешёвый крафт (не подходит)</summary><div class="my-row"><div>✗ ${esc(mixText(r.cheaper.mix))} <small class="muted">· объём ${fmt(r.cheaper.volume, 0)}, трудоёмкость ${fmt(r.cheaper.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:cheap">Применить</button></div><ul class="reagent-effects-detail">${r.cheaper.checks.filter(c => !c.ok).map(checkLine).join('')}</ul></details>`;
+    if (r.cheaper) html += `<details class="ord-details"><summary>Что дал бы более дешёвый крафт (не подходит)</summary><div class="my-row"><div>✗ ${esc(mixText(r.cheaper.mix))} ${reagentCards(r.cheaper.mix)} <small class="muted">· объём ${fmt(r.cheaper.volume, 0)}, трудоёмкость ${fmt(r.cheaper.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:cheap">Применить</button></div><ul class="reagent-effects-detail">${r.cheaper.checks.filter(c => !c.ok).map(checkLine).join('')}</ul></details>`;
     if (r.alternatives.length) {
       html += '<details class="ord-details"><summary>Другие варианты (' + r.alternatives.length + ')</summary>' + r.alternatives.map((a, i) =>
-        `<div class="my-row"><div>${a.feasible ? '✓' : '✗'} ${esc(mixText(a.mix))} <small class="muted">· объём ${fmt(a.volume, 0)}, трудоёмкость ${fmt(a.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:${i + 1}">Применить</button></div>`).join('') + '</details>';
+        `<div class="my-row"><div>${a.feasible ? '✓' : '✗'} ${esc(mixText(a.mix))} ${reagentCards(a.mix)} <small class="muted">· объём ${fmt(a.volume, 0)}, трудоёмкость ${fmt(a.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="res:${i + 1}">Применить</button></div>`).join('') + '</details>';
     }
     html += '<p class="muted ord-note">Если несколько реагентов задают тип огня, берётся последний в списке (как в игре). Найдено за ' + Math.round(r.ms) + ' мс на последней ступени, проверено смесей: ' + r.evaluations + '.</p>';
     box.innerHTML = html;

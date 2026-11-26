@@ -90,9 +90,18 @@ class ToolsController extends Controller
             $json = file_get_contents(resource_path('data/ordnance/stories_cm.json'));
             return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         });
-        $names = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
+        $dbReagents = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
             ->orderByRaw("CASE WHEN source_fork LIKE '%stories%' OR source_fork LIKE '%marine%' THEN 1 ELSE 0 END")
-            ->orderBy('id')->pluck('name', 'upstream_id')->all();
+            ->orderBy('id')->get(['id', 'name', 'upstream_id', 'color', 'source_fork']);
+        $names = $dbReagents->pluck('name', 'upstream_id')->all();
+        $reagentMeta = $dbReagents->mapWithKeys(fn ($reagent) => [$reagent->upstream_id => [
+            'id' => $reagent->id,
+            'name' => $reagent->name,
+            'color' => is_string($reagent->color) && preg_match('/^#[0-9a-fA-F]{6}$/', $reagent->color)
+                ? $reagent->color
+                : (($data['reagents'][$reagent->upstream_id]['color'] ?? null) ?: null),
+            'source_fork' => $reagent->source_fork,
+        ]])->all();
         // Словарь русских названий (resources/data/ordnance/names_ru.json) важнее названий из базы.
         $dict = \Illuminate\Support\Facades\Cache::remember('ordnance_names_ru_v1', 3600, function () {
             return json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR);
@@ -105,6 +114,7 @@ class ToolsController extends Controller
         return response()->json($data + [
             'craft' => $craft,
             'names' => array_merge($names, $dict['reagents'] ?? []),
+            'reagentMeta' => $reagentMeta,
             'targetNames' => $dict['targets'] ?? [],
             'structureNames' => $dict['structures'] ?? [],
         ]);
