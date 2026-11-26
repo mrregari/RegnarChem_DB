@@ -18,7 +18,12 @@
         }
 
         try {
-            const response = await fetch(url, {
+            const nextUrl = new URL(link.href, window.location.href);
+
+            nextUrl.protocol = window.location.protocol;
+            nextUrl.host = window.location.host;
+
+            const response = await fetch(nextUrl.toString(), {
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest'
                 },

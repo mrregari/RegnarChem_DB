@@ -1,0 +1,227 @@
+--- a/app/Http/Controllers/ToolsController.php
++++ b/app/Http/Controllers/ToolsController.php
+@@ -90,9 +90,15 @@
+             $json = file_get_contents(resource_path('data/ordnance/stories_cm.json'));
+             return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+         });
+-        $names = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
++        $dbReagents = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
+             ->orderByRaw("CASE WHEN source_fork LIKE '%stories%' OR source_fork LIKE '%marine%' THEN 1 ELSE 0 END")
+-            ->orderBy('id')->pluck('name', 'upstream_id')->all();
++            ->orderBy('id')->get(['id', 'name', 'upstream_id', 'color']);
++        $names = $dbReagents->pluck('name', 'upstream_id')->all();
++        $reagentMeta = $dbReagents->mapWithKeys(fn ($reagent) => [$reagent->upstream_id => [
++            'color' => is_string($reagent->color) && preg_match('/^#[0-9a-fA-F]{6}$/', $reagent->color)
++                ? $reagent->color
++                : (($data['reagents'][$reagent->upstream_id]['color'] ?? null) ?: null),
++        ]])->all();
+         // Словарь русских названий (resources/data/ordnance/names_ru.json) важнее названий из базы.
+         $dict = \Illuminate\Support\Facades\Cache::remember('ordnance_names_ru_v1', 3600, function () {
+             return json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR);
+@@ -104,6 +110,7 @@
+ 
+         return response()->json($data + [
+             'craft' => $craft,
++            'reagentMeta' => $reagentMeta,
+             'names' => array_merge($names, $dict['reagents'] ?? []),
+             'targetNames' => $dict['targets'] ?? [],
+             'structureNames' => $dict['structures'] ?? [],
+--- a/public/js/ordnance-ui.js
++++ b/public/js/ordnance-ui.js
+@@ -76,10 +76,18 @@
+ <div class="ord-grid">
+ <section class="panel ord-panel ord-goal" id="ord-goal"><h2>Подбор под желаемый эффект</h2>
+   <p class="muted">Задайте нужные характеристики (число, «не меньше», «не больше» или «точно»), и система найдёт смесь для выбранного корпуса. Сначала предлагается самая дешёвая, и только если так эффект не получить, более сложный крафт.</p>
+-  <div id="goal-presets" class="ord-chips"></div>
+-  <div id="goal-tiles" class="goal-tiles"></div>
+-  <div id="goal-kills"></div>
+-  <div class="ord-controls" id="goal-controls"></div>
++  <div class="goal-quick">
++    <div id="goal-presets" class="ord-chips"></div>
++    <div class="goal-quick-actions">
++      <button type="button" class="button button-outline button-small" id="goal-min-falloff">Достичь минимального спада</button>
++      <button type="button" class="button button-outline button-small" id="goal-max-power">Максимальная мощь</button>
++    </div>
++  </div>
++  <details class="goal-advanced"><summary>Дополнительные условия и ручная настройка</summary>
++    <div id="goal-tiles" class="goal-tiles"></div>
++    <div id="goal-kills"></div>
++    <div class="ord-controls" id="goal-controls"></div>
++  </details>
+   <div id="goal-result"></div>
+ </section>
+
+@@ -452,18 +460,33 @@
+   const qty = n => Math.round(n).toLocaleString('ru-RU');
+   const MIXER_RU = { Stir: 'перемешивание', Centrifuge: 'центрифуга', Electrolysis: 'электролиз' };
+ 
++  function reagentCard(id, amount) {
++    if (!D.reagents[id]) return '';
++    const meta = (D.reagentMeta || {})[id] || {};
++    const rawColor = meta.color || D.reagents[id].color || '';
++    const color = /^#[0-9a-f]{6}$/i.test(rawColor) ? rawColor : '';
++    const style = color ? ` style="background:${esc(color)}"` : '';
++    const quantity = Number.isFinite(Number(amount)) ? `<small class="ord-reagent-card-amount">${fmt(Number(amount), 0)} ед.</small>` : '';
++    return `<span class="ord-reagent-card"><i class="ord-reagent-card-swatch"${style}></i><b class="ord-reagent-card-name">${esc(name(id))}</b>${quantity}</span>`;
++  }
++
++  function reagentCards(mix) {
++    const ids = Object.keys(mix || {}).filter(id => Number(mix[id]) > 0).sort((a, b) => Number(mix[b]) - Number(mix[a]));
++    return ids.length ? `<div class="ord-reagent-cards">${ids.map(id => reagentCard(id, mix[id])).join('')}</div>` : '';
++  }
++
+   function treeNode(n, depth) {
+-    const nm = esc(cname(n.id));
++    const nm = reagentCard(n.id, n.need);
+     if (n.base) {
+       const tag = n.unknown ? 'рецепт в данных не найден' : (n.dispenser ? 'из раздатчика' : 'базовый реагент');
+-      return `<li class="ord-leaf"><b>${nm}</b> — ${qty(n.need)} ед. <small class="muted">${tag}</small></li>`;
++      return `<li class="ord-leaf"><div class="ord-tree-reagent">${nm}</div><small class="muted">${tag}</small></li>`;
+     }
+     const ex = [`${qty(n.batches)}× реакция → ${qty(n.produced)} ед.${n.surplus > 0 ? ', лишних ' + qty(n.surplus) : ''}`];
+     if (n.minTemp != null) ex.push('температура от ' + qty(n.minTemp) + ' К');
+     if (n.maxTemp != null) ex.push('температура до ' + qty(n.maxTemp) + ' К');
+     if (n.cat) ex.push('катализатор: ' + Object.keys(n.cat).map(k => cname(k) + (n.cat[k] > 1 ? ' ×' + n.cat[k] : '')).join(', '));
+     if (n.mixer) ex.push('аппарат: ' + [].concat(n.mixer).map(m => MIXER_RU[m] || m).join(', '));
+-    return `<li><details${depth < 2 ? ' open' : ''}><summary><b>${nm}</b> — нужно ${qty(n.need)} ед. <small class="muted">${esc(ex.join(' · '))}</small></summary><ul class="ord-tree">${n.inputs.map(c => treeNode(c, depth + 1)).join('')}</ul></details></li>`;
++    return `<li><details${depth < 2 ? ' open' : ''}><summary><div class="ord-tree-reagent">${nm}</div><small class="muted">${esc(ex.join(' · '))}</small></summary><ul class="ord-tree">${n.inputs.map(c => treeNode(c, depth + 1)).join('')}</ul></details></li>`;
+   }
+ 
+   function renderCraft(keepSelect) {
+@@ -532,7 +555,9 @@
+ 
+   function renderGoalForm() {
+     const g = S.goal, sp = g.spec, c = casing(), F = D.formula;
+-    $('#goal-presets').innerHTML = '<span class="muted">Быстрый выбор:</span> ' + presets().map((p, i) => `<button type="button" class="button button-outline button-small" data-goal-preset="${i}">${esc(p.label)}</button>`).join(' ');
++    const quickPresets = presets();
++    const selectedPreset = $('#goal-preset-select') ? $('#goal-preset-select').value : '0';
++    $('#goal-presets').innerHTML = `<label class="goal-presets-label" for="goal-preset-select">Краткий выбор</label><select id="goal-preset-select" class="goal-preset-select">${quickPresets.map((p, i) => `<option value="${i}"${String(i) === selectedPreset ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select><button type="button" class="button button-outline button-small goal-preset-apply" id="goal-preset-apply">Применить</button>`;
+ 
+     const fireBody = `<div class="goal-ctl"><select data-g="fire.mode" aria-label="Огонь">${selOpts([['any', 'не важно'], ['none', 'без огня'], ['set', 'задать']], sp.fire.mode)}</select>
+         <select data-g="shape" aria-label="Форма огня">${selOpts([['any', 'форма любая'], ['diamond', 'ромб'], ['star', 'звезда']], sp.shape)}</select></div>`
+@@ -606,12 +631,22 @@
+     obj[a][b] = isNum ? (parseFloat(raw) || 0) : raw;
+   }
+ 
++  function applyGoalPreset() {
++    const select = $('#goal-preset-select');
++    const pr = presets()[select ? parseInt(select.value, 10) || 0 : 0];
++    if (!pr) return;
++    const g = S.goal;
++    g.spec = pr.spec; g.kills = pr.kills; g.obj = pr.obj;
++    resetGoalResult(); renderGoalForm(); runGoal();
++  }
++
+   function bindGoal() {
+     const root = $('#ord-goal');
+     root.addEventListener('click', e => {
+       const g = S.goal;
+-      const p = e.target.closest('[data-goal-preset]');
+-      if (p) { const pr = presets()[+p.dataset.goalPreset]; g.spec = pr.spec; g.kills = pr.kills; g.obj = pr.obj; resetGoalResult(); renderGoalForm(); renderGoalResult(); renderStats(); runGoal(); return; }
++      if (e.target.closest('#goal-preset-apply')) { applyGoalPreset(); return; }
++      if (e.target.closest('#goal-min-falloff')) { g.spec = blankSpec(); g.spec.falloff = { op: 'max', value: casing().minF }; g.kills = []; g.obj = { kind: 'max', metric: 'power' }; resetGoalResult(); renderGoalForm(); runGoal(); return; }
++      if (e.target.closest('#goal-max-power')) { g.spec = blankSpec(); g.kills = []; g.obj = { kind: 'max', metric: 'power' }; resetGoalResult(); renderGoalForm(); runGoal(); return; }
+       const rm = e.target.closest('[data-goal-kill-remove]');
+       if (rm) { g.kills.splice(+rm.dataset.goalKillRemove, 1); resetGoalResult(); renderGoalForm(); renderGoalResult(); return; }
+       if (e.target.closest('#goal-add-kill')) { g.kills.push({ metric: 'kill', target: S.target, dist: 2, secIn: 3, secAfter: 5, level: 'dead' }); renderGoalForm(); return; }
+@@ -621,7 +656,11 @@
+       const ap = e.target.closest('[data-goal-apply]');
+       if (ap) {
+         const src = ap.dataset.goalApply.split(':');
+-        applyMix(src[0] === 'cmp' ? g.compare[+src[1]] : (src[1] === '0' ? g.result.best : (src[1] === 'cheap' ? g.result.cheaper : g.result.alternatives[+src[1] - 1])));
++        if (src[0] === 'cmp') {
++          const row = g.compare[+src[1]];
++          const variant = src.length > 2 ? row.variants[+src[2]] : row.best;
++          applyMix({ casingId: row.casingId, mix: variant && variant.mix });
++        } else applyMix(src[1] === '0' ? g.result.best : (src[1] === 'cheap' ? g.result.cheaper : g.result.alternatives[+src[1] - 1]));
+       }
+     });
+     root.addEventListener('change', e => {
+@@ -664,7 +703,7 @@
+     for (const id of C.fillableCasings(D)) {
+       await tick();
+       const res = C.solveAuto(D, D.casings[id], S.damp, reqs, g.obj, Object.assign(goalOpts(), { budgetMs: 450 }));
+-      if (res.best) rows.push({ casingId: id, best: res.best, feasible: res.best.feasible, steps: res.neededSteps });
++      if (res.best) rows.push({ casingId: id, best: res.best, feasible: res.best.feasible, steps: res.neededSteps, variants: [res.best].concat(res.alternatives || []) });
+     }
+     g.compare = rows; g.busy = false; renderGoalForm(); renderGoalResult();
+   }
+@@ -703,6 +742,7 @@
+     return `<h3>${title}</h3>
+       ${b.checks.length ? '<ul class="reagent-effects-detail">' + b.checks.map(checkLine).join('') + '</ul>' : ''}
+       <div class="ord-pinhead"><b>${esc(mixText(b.mix))}</b> <button type="button" class="button" data-goal-apply="${applyKey}">Применить в сборщик</button></div>
++      ${reagentCards(b.mix)}
+       <div class="ord-stats">${C.specCard(D, casing(), b.stats, S.damp, cardOpts()).map(l => cell(l.label, esc(l.value), l.note)).join('')}${cell('Объём', fmt(b.volume, 0) + ' / ' + fmt(casing().vol, 0))}${cell('Трудоёмкость', fmt(b.effort, 1), 'количество × сложность получения')}</div>`;
+   }
+ 
+@@ -713,9 +753,13 @@
+       if (g.busy) { box.innerHTML = '<p class="muted">Сравниваю корпуса…</p>'; return; }
+       const rows = g.compare.slice().sort((a, b) => (b.feasible - a.feasible) || (a.best.effort - b.best.effort));
+       g.compare = rows;
+-      box.innerHTML = '<h3>Корпуса под задачу</h3><div class="ord-table-wrap"><table class="ord-table"><thead><tr><th>Корпус</th><th>Итог</th><th>Объём</th><th>Трудоёмкость</th><th>Состав</th><th></th></tr></thead><tbody>'
+-        + rows.map((r, i) => `<tr><td>${esc(CASING_RU[r.casingId] || pretty(r.casingId))}</td><td>${r.feasible ? '✓ подходит' : '✗ не хватает'}</td><td>${fmt(r.best.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)}</td><td>${fmt(r.best.effort, 1)}</td><td>${esc(mixText(r.best.mix))}</td><td><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}">Применить</button></td></tr>`).join('')
+-        + '</tbody></table></div><p class="muted">Сначала подходящие, затем по меньшей трудоёмкости.</p>';
++      box.innerHTML = '<h3>Краткая сводка по корпусам</h3><div class="ord-casing-list">'
++        + rows.map((r, i) => {
++          const st = r.best.stats || {};
++          const effect = r.feasible ? '<span class="effect-good">✓ эффект достижим</span>' : '<span class="effect-bad">✗ эффект не достигнут</span>';
++          const variants = (r.variants || []).map((v, j) => `<div class="ord-casing-variant"><div><b>${j === 0 ? 'Лучший вариант' : 'Вариант ' + (j + 1)}</b><span class="muted">${v.feasible ? ' · подходит' : ' · ближайший, не все условия выполнены'}</span><div class="ord-casing-mix">${esc(mixText(v.mix))}</div>${reagentCards(v.mix)}<small class="muted">Объём ${fmt(v.volume, 0)} / ${fmt(D.casings[r.casingId].vol, 0)} · трудоёмкость ${fmt(v.effort, 1)}</small></div><button type="button" class="button button-outline button-small" data-goal-apply="cmp:${i}:${j}">Применить</button></div>`).join('');
++          return `<details class="ord-casing-card"><summary><div class="ord-casing-head"><b>${esc(CASING_RU[r.casingId] || pretty(r.casingId))}</b>${effect}</div><div class="ord-casing-stats"><span>Мощь <b>${fmt(st.power || 0, 1)}</b></span><span>Спад <b>${fmt(st.falloff || 0, 1)}</b></span><span>Волна <b>${fmt(st.blastRadius || 0, 1)}</b> кл.</span><span>Урон <b>${fmt(st.epicenter || 0, 0)}</b></span></div></summary><div class="ord-casing-variants">${variants || '<p class="muted">Для корпуса не найдено вариантов в текущем ограничении поиска.</p>'}</div></details>`;
++        }).join('') + '</div><p class="muted ord-note">Сводка использует найденные решателем смеси. Раскрытие корпуса показывает доступные варианты; отметка ✓ означает, что выполнены все заданные требования.</p>';
+       return;
+     }
+     const r = g.result;
+--- a/resources/css/app.css
++++ b/resources/css/app.css
+@@ -359,3 +359,51 @@
+ .ord-tree-root {  padding-left: 0;  border-left: 0;}.ord-tree li {  margin: 4px 0;}
+ .ord-tree summary {  cursor: pointer;}.ord-leaf {  color: var(--text, #d5dbea);}
+ .ord-steps {  padding-left: var(--sp-4);}.ord-steps li {  margin: 3px 0;}
++
++
++/* Компактный подбор ordnance и карточки реагентов в древе синтеза */
++.goal-quick { display: grid; gap: 6px; margin: 8px 0; }
++.goal-quick-actions { display: flex; flex-wrap: wrap; gap: 6px; }
++.goal-quick-actions .button { margin: 0; }
++.goal-advanced { margin: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
++.goal-advanced > summary { cursor: pointer; color: var(--cyan); padding: 7px 0; font-size: var(--fs-sm); }
++.goal-advanced[open] { padding-bottom: 8px; }
++.goal-advanced .goal-tiles { margin-top: 8px; }
++.goal-advanced .goal-controls { gap: 6px; }
++.goal-advanced .goal-controls > label { max-width: 260px; }
++.goal-advanced .goal-controls details { margin: 0; }
++.goal-presets-label { flex: 0 0 auto; margin: 0; font-size: var(--fs-xs); color: #8fb0b0; text-transform: none; letter-spacing: 0; }
++.goal-preset-select { flex: 1 1 180px; min-width: 0; max-width: 360px; height: 30px; margin: 0; padding: 3px 24px 3px 7px; font-size: var(--fs-sm); }
++.goal-preset-apply { flex: 0 0 auto; margin: 0; }
++.ord-casing-list { display: grid; gap: 6px; }
++.ord-casing-card { border: 1px solid var(--line); background: rgba(255,255,255,.025); }
++.ord-casing-card > summary { cursor: pointer; padding: 8px; list-style-position: inside; }
++.ord-casing-head { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
++.ord-casing-stats { display: flex; flex-wrap: wrap; gap: 5px 12px; margin: 6px 0 0 18px; font-size: var(--fs-xs); color: #8fa3b3; }
++.ord-casing-stats b { color: var(--text, #d5dbea); }
++.ord-casing-variants { padding: 0 8px 8px; }
++.ord-casing-variant { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); font-size: var(--fs-sm); }
++.ord-casing-mix { overflow-wrap: anywhere; margin: 3px 0; }
++.ord-reagent-chip { display: inline-flex; align-items: center; gap: 5px; max-width: 100%; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,.025); vertical-align: middle; }
++.ord-reagent-chip i { flex: 0 0 10px; width: 10px; height: 10px; border: 1px solid #ffffff44; border-radius: 2px; background: var(--muted, #52616b); }
++.ord-reagent-chip b { overflow-wrap: anywhere; font-size: var(--fs-sm); font-weight: 500; }
++.ord-tree-reagent { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
++.ord-tree-amount { font-size: var(--fs-xs); color: #8fa3b3; }
++.ord-leaf > small { display: block; margin: 2px 0 0 4px; }
++@media (max-width: 640px) {
++  .goal-preset-select { flex: 1 1 130px; max-width: none; }
++  .ord-casing-variant { align-items: flex-start; }
++  .ord-casing-variant .button { flex: 0 0 auto; }
++}
++
++
++/* Мини-карточки реагентов: цвет рядом с названием, без HEX-подписи */
++.ord-reagent-cards { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
++.ord-reagent-card { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,.025); vertical-align: middle; }
++.ord-reagent-card-swatch { display: inline-block; flex: 0 0 10px; width: 10px; height: 10px; border: 1px solid #ffffff55; border-radius: 2px; background: #64717b; }
++.ord-reagent-card-name { font-size: var(--fs-xs); font-weight: 500; overflow-wrap: anywhere; }
++.ord-reagent-card-amount { margin-left: 2px; font-size: 10px; color: #8fa3b3; white-space: nowrap; }
++.ord-row > .ord-reagent-card { min-width: 0; max-width: 170px; }
++.ord-tree-reagent { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
++.ord-tree-reagent .ord-reagent-card { padding: 2px 5px; }
++.ord-tree-reagent .ord-reagent-card-amount { font-size: 10px; }
