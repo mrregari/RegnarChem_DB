@@ -22,7 +22,7 @@
     @endphp
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
-            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠 Regnar</span> <span class="brand-light"> Co.</span></a>
+            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠</span> <span class="brand-light">Regnar Co.</span></a>
             <div class="nav-links">
                 <span>Временно отсутвуют</span>
                 <!-- <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a> -->
