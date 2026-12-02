@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Каталог') // Regnar/Chemical</title>
+    <title>@yield('title', 'Каталог') // Regnar Co.</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="icon" href="{{ asset('favicon.ico') }}">
 </head>
@@ -22,7 +22,7 @@
     @endphp
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
-            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">◈</span> NT<span class="brand-light">/TACTICAL</span><small>DATABASE v1.0</small></a>
+            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">◈</span> Regnar<span class="brand-light"> Co.</span></a>
             <div class="nav-links">
                 <span>Временно отсутвуют</span>
                 <!-- <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a> -->
@@ -102,7 +102,7 @@
             @endif
         </div>
     </main>
-    <footer class="site-footer"><div class="shell">NANOTRASEN // ТАКТИЧЕСКИЙ АРХИВ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>
+    <footer class="site-footer"><div class="shell">REGNAR CO. // ТАКТИЧЕСКАЯ БАЗА ДАННЫХ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>
     @stack('scripts')
 </body>
 </html>
