@@ -438,8 +438,10 @@
   /** Дерево для одного реагента: сколько реакций и каких ингредиентов нужно, чтобы получить amount единиц. */
   OrdCalc.craftTree = function (craft, id, amount, path) {
     path = path || [];
-    const r = craft.recipes[id], node = { id, need: amount, base: !r };
-    if (!r) { const b = craft.base && craft.base[id]; node.unknown = !(b && (b.dispenser || b.base)); node.dispenser = !!(b && b.dispenser); return node; }
+    const r = craft.recipes[id], b = craft.base && craft.base[id];
+    const fromDispenser = !!(b && b.dispenser);
+    const node = { id, need: amount, base: fromDispenser || !r, dispenser: fromDispenser };
+    if (fromDispenser || !r) { node.unknown = !(b && (b.dispenser || b.base)); return node; }
     if (path.includes(id) || path.length > 14) { node.base = true; node.unknown = true; return node; }
     node.batches = Math.ceil(amount / r.out - 1e-9);
     node.out = r.out; node.produced = node.batches * r.out; node.surplus = node.produced - amount;
@@ -457,15 +459,16 @@
     const order = [], seen = {};
     const visit = id => {
       if (seen[id]) return; seen[id] = 1;
-      const r = craft.recipes[id]; if (r) Object.keys(r.in).forEach(visit);
+      const r = craft.recipes[id], b = craft.base && craft.base[id];
+      if (r && !(b && b.dispenser)) Object.keys(r.in).forEach(visit);
       order.push(id);
     };
     Object.keys(demand).forEach(visit);
     order.reverse(); // сначала продукты, потом их ингредиенты: к моменту обработки реагента вся потребность уже накоплена
     const steps = [], base = {}, unknown = [];
     for (const id of order) {
-      const n = need[id] || 0, r = craft.recipes[id];
-      if (!r) { base[id] = n; const b = craft.base && craft.base[id]; if (!(b && (b.dispenser || b.base))) unknown.push(id); continue; }
+      const n = need[id] || 0, r = craft.recipes[id], b = craft.base && craft.base[id];
+      if ((b && b.dispenser) || !r) { base[id] = n; if (!(b && (b.dispenser || b.base))) unknown.push(id); continue; }
       const batches = Math.ceil(n / r.out - 1e-9), inputs = {};
       Object.keys(r.in).forEach(k => { inputs[k] = batches * r.in[k]; need[k] = (need[k] || 0) + inputs[k]; });
       const st = { id, need: n, batches, out: r.out, produced: batches * r.out, surplus: batches * r.out - n, inputs };

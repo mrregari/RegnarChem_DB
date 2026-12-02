@@ -91,6 +91,14 @@ class ToolsController extends Controller
             return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         });
         $ingredientCosts = $this->ordnanceIngredientCosts(array_keys($data['reagents']));
+        $popularity = \Illuminate\Support\Facades\DB::table('ordnance_reagent_popularity')
+            ->whereIn('upstream_id', array_keys($data['reagents']))
+            ->get(['upstream_id', 'clicks', 'selections', 'admin_priority'])
+            ->mapWithKeys(fn ($row) => [$row->upstream_id => [
+                'clicks' => (int) $row->clicks,
+                'selections' => (int) $row->selections,
+                'adminPriority' => (int) $row->admin_priority,
+            ]])->all();
         $dbReagents = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
             ->orderByRaw("CASE WHEN source_fork LIKE '%stories%' OR source_fork LIKE '%marine%' THEN 1 ELSE 0 END")
             ->orderBy('id')->get(['id', 'name', 'upstream_id', 'color', 'source_fork']);
@@ -121,7 +129,32 @@ class ToolsController extends Controller
             'phoronPerUnit' => $ingredientCosts['phoronPerUnit'],
             'ingredientsPerUnit' => $ingredientCosts['ingredientsPerUnit'],
             'ingredientNames' => $ingredientCosts['ingredientNames'],
+            'popularity' => $popularity,
         ]);
+    }
+
+    public function trackOrdnanceReagent(Request $request): \Illuminate\Http\Response
+    {
+        $validated = $request->validate([
+            'upstream_id' => ['required', 'string', 'max:128', 'regex:/^[A-Za-z0-9_]+$/'],
+            'action' => ['required', 'in:click,selection'],
+        ]);
+        $data = json_decode(file_get_contents(resource_path('data/ordnance/stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        abort_unless(array_key_exists($validated['upstream_id'], $data['reagents']), 404);
+
+        $table = \Illuminate\Support\Facades\DB::table('ordnance_reagent_popularity');
+        $table->insertOrIgnore([
+            'upstream_id' => $validated['upstream_id'],
+            'clicks' => 0,
+            'selections' => 0,
+            'admin_priority' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $column = $validated['action'] === 'selection' ? 'selections' : 'clicks';
+        $table->where('upstream_id', $validated['upstream_id'])->increment($column);
+
+        return response()->noContent();
     }
 
     /**

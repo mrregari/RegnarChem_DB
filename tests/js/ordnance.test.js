@@ -185,6 +185,18 @@ test('базовый реагент не раскладывается, неиз�
   const p1 = C.craftPlan(CRAFT, { RMCWeldingFuel: 10 }); assert.strictEqual(p1.steps.length, 0); assert.strictEqual(p1.base.RMCWeldingFuel, 10);
   const p2 = C.craftPlan(CRAFT, { RMCNapalmWeak: 5 }); assert.deepStrictEqual(p2.unknown, ['RMCNapalmWeak']);
 });
+test('ингредиенты из любого раздатчика не раскладываются по рецептам', () => {
+  const tree = C.craftTree(CRAFT, 'ArnoldPalmer', 2);
+  const icedTea = tree.inputs.find(n => n.id === 'IcedTea');
+  const ice = icedTea.inputs.find(n => n.id === 'Ice');
+  const tea = icedTea.inputs.find(n => n.id === 'Tea');
+  assert.strictEqual(ice.base, true); assert.strictEqual(ice.dispenser, true);
+  assert.strictEqual(tea.base, true); assert.strictEqual(tea.dispenser, true);
+  const plan = C.craftPlan(CRAFT, { ArnoldPalmer: 2 });
+  assert.strictEqual(plan.base.Ice, 1); assert.strictEqual(plan.base.Tea, 2);
+  assert.strictEqual(plan.base.JuiceLemon, 1); assert.strictEqual(plan.base.Sugar, 1);
+  assert.ok(!plan.steps.some(step => ['Fresium', 'TeaPowder', 'PowderedJuiceLemon'].includes(step.id)));
+});
 
 // ── симуляция ──
 test('форма огня: ромб радиуса r содержит 2r²+2r+1 клеток, звезда 8r+1', () => {

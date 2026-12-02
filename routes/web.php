@@ -25,6 +25,7 @@ Route::get('/craft-trees', [ToolsController::class, 'trees'])->name('tools.trees
 Route::get('/maps', [ToolsController::class, 'maps'])->name('tools.maps');
 Route::get('/ordnance', [ToolsController::class, 'ordnance'])->name('tools.ordnance');
 Route::get('/ordnance/data', [ToolsController::class, 'ordnanceData'])->name('tools.ordnance.data');
+Route::post('/ordnance/popularity', [ToolsController::class, 'trackOrdnanceReagent'])->middleware('throttle:60,1')->name('tools.ordnance.popularity');
 Route::get('/antag', [ToolsController::class, 'antag'])->name('tools.antag');
 
 Route::middleware('guest')->group(function () {
@@ -58,4 +59,5 @@ Route::middleware(['auth', 'role:admin'])->prefix('admin')->name('admin.')->grou
     Route::post('/loadouts/{loadout}/approve', [AdminController::class, 'approveLoadout'])->name('loadouts.approve');
     Route::post('/loadouts/{loadout}/reject', [AdminController::class, 'rejectLoadout'])->name('loadouts.reject');
     Route::post('/users/{user}/role', [AdminController::class, 'changeRole'])->name('users.role');
+    Route::post('/ordnance-reagents/{upstreamId}/priority', [AdminController::class, 'setOrdnancePriority'])->where('upstreamId', '[A-Za-z0-9_]+')->name('ordnance-reagents.priority');
 });
