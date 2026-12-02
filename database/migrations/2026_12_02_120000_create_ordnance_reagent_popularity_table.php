@@ -15,7 +15,10 @@ return new class extends Migration
             $table->unsignedBigInteger('selections')->default(0);
             $table->integer('admin_priority')->default(0);
             $table->timestamps();
-            $table->index(['admin_priority', 'selections', 'clicks']);
+            $table->index(
+                ['admin_priority', 'selections', 'clicks'],
+                'ord_reagent_rank_idx'
+            );
         });
     }
 
