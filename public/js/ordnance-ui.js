@@ -222,7 +222,7 @@
     const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '';
     const style = color ? ` style="--ord-reagent-color:${color}"` : '';
     const quantity = Number.isFinite(Number(amount)) ? `: ${fmt(Number(amount), 0)} ед.` : '';
-    return `<button type="button" class="ord-reagent-card" data-ord-reagent="${esc(id)}"${style} title="Открыть карточку ${esc(name(id))}"><i class="ord-reagent-swatch"></i><span class="ord-reagent-card-name">${esc(name(id))}</span><span class="ord-reagent-card-amount">${quantity}</span></button>`;
+    return `<button type="button" class="ord-reagent-card" data-ord-reagent="${esc(id)}"${style} title="Открыть карточку ${esc(name(id))}"><i class="ord-reagent-swatch"></i><span class="ord-reagent-card-name">${esc(name(id))}</span></button>`;
   }
   function reagentCards(mix) {
     const ids = Object.keys(mix || {}).filter(id => Number(mix[id]) > 0).sort((a, b) => Number(mix[b]) - Number(mix[a]));
@@ -791,8 +791,22 @@
     root.addEventListener('change', e => {
       const g = S.goal, t = e.target;
       if (t.dataset.goalEnable) {
-        g.enabled[t.dataset.goalEnable] = t.checked;
-        if (g.strictFalloff && t.dataset.goalEnable === 'falloff') g.enabled.falloff = true;
+        const key = t.dataset.goalEnable;
+        g.enabled[key] = t.checked;
+        if (t.checked) {
+          // Включение плитки сразу задаёт минимальное требование вместо «не важно».
+          if (['power', 'falloff', 'blast', 'epicenter', 'shards'].includes(key)) {
+            if (g.spec[key].op === 'any') g.spec[key].op = 'min';
+          } else if (key === 'knock' || key === 'wall') {
+            if (g.spec[key].op === 'any') g.spec[key].op = 'min';
+          } else if (key === 'fire') {
+            if (g.spec.fire.mode === 'any') g.spec.fire.mode = 'set';
+            for (const field of ['fireI', 'fireR', 'fireD']) {
+              if (g.spec[field].op === 'any') g.spec[field].op = 'min';
+            }
+          }
+        }
+        if (g.strictFalloff && key === 'falloff') g.enabled.falloff = true;
         resetGoalResult(); renderGoalForm(); renderGoalResult(); return;
       }
       if (t.dataset.goalStrictFalloff !== undefined) {
