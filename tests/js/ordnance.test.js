@@ -51,6 +51,15 @@ test('осколки: требование выполнено и учтён ну
   const r = C.solve(D, M15, false, [{ metric: 'shards', value: 10 }, { metric: 'power', value: 50 }], { kind: 'volume' }, OPT);
   assert.ok(r.best.feasible); assert.ok(r.best.mix[D.formula.ironReagent] > 0);
 });
+test('осколки: урон за попадание, бронепробитие и дальность', () => {
+  const st = C.stats(D, { RMCANFO: 100, RMCIron: 80 }, M15, false);
+  const target = D.targets[0];
+  const near = C.outcome(D, st, target, 8, 0, 0).shrapnel;
+  const far = C.outcome(D, st, target, 8.5, 0, 0).shrapnel;
+  assert.strictEqual(near.count, 20); assert.strictEqual(near.damagePerHit, 25);
+  assert.strictEqual(near.armorPen, 20); assert.strictEqual(near.maxDamage, 500);
+  assert.strictEqual(far.count, 0); assert.strictEqual(far.maxDamage, 0);
+});
 test('поражение цели: смесь убивает выбранную цель на дистанции', () => {
   const t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
   const req = { metric: 'kill', target: t.id, dist: 1, secIn: 3, secAfter: 5, level: 'dead' };
@@ -77,6 +86,17 @@ test('исключённый реагент не используется', () =
 test('оператор «точно»: мощность 150 ±1', () => {
   const r = C.solve(D, M15, false, [{ metric: 'power', op: 'eq', value: 150 }], { kind: 'volume' }, OPT);
   assert.ok(r.best.feasible && Math.abs(r.best.stats.power - 150) <= 1, 'мощность ' + r.best.stats.power);
+});
+test('подбор по спаду: точное значение удовлетворяет требованию', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'falloff', op: 'eq', value: 60, tol: 1 }], { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible, 'спад ' + r.best.stats.falloff);
+  assert.ok(Math.abs(r.best.stats.falloff - 60) <= 1, 'полученный спад ' + r.best.stats.falloff);
+});
+test('спад работает как ограничение вместе с другими требованиями', () => {
+  const reqs = [{ metric: 'falloff', op: 'eq', value: 60, tol: 1 }, { metric: 'power', op: 'min', value: 100 }];
+  const r = C.solve(D, M15, false, reqs, { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible, 'мощность ' + r.best.stats.power + ', спад ' + r.best.stats.falloff);
+  assert.ok(r.best.stats.power >= 100 && Math.abs(r.best.stats.falloff - 60) <= 1);
 });
 test('оператор «не больше»: без осколков и без волны', () => {
   const r = C.solve(D, M15, false, [{ metric: 'shards', op: 'max', value: 0 }, { metric: 'blastRadius', op: 'max', value: 0 }, { metric: 'power', op: 'min', value: 1 }], { kind: 'volume' }, OPT);

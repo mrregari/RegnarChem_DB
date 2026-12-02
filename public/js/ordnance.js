@@ -93,9 +93,21 @@
     outcome(D, st, target, dist, secIn, secAfter) {
       const blast = OrdCalc.blastAt(D, st, dist) * target.coefficient;
       const fire = OrdCalc.fire(D, st, target, dist, secIn, secAfter);
+      const F = D.formula;
+      const maxRange = F.shrapnelMaxRange || 8;
+      const shardCount = dist <= maxRange ? st.shards : 0;
+      const shrapnel = {
+        count: shardCount,
+        damagePerHit: F.shrapnelDamage || 25,
+        armorPen: F.shrapnelArmorPen || 20,
+        maxRange,
+        maxDamage: shardCount * (F.shrapnelDamage || 25),
+      };
+      // Осколки летят в случайных направлениях: верхний предел не является гарантированным уроном.
+      // Он показывается отдельно и не прибавляется к гарантированному урону взрыва/огня.
       const dealt = blast + fire.total;
       const state = dealt >= target.dead ? 'dead' : (target.hasCrit && dealt >= target.crit) ? 'crit' : 'alive';
-      return { blast, fire, dealt, state };
+      return { blast, fire, shrapnel, dealt, state };
     },
 
     /** Показатели для осей поверхности смесей. */
