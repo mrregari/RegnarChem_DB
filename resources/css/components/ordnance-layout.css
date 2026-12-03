@@ -1,5 +1,5 @@
 /* The Blade include order defines component order; these classes define component geometry. */
-#ord-workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+#ord-workspace { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
 #ord-workspace > .ord-panel { min-width: 0; margin: 0; }
 #ord-workspace > .ord-span { grid-column: 1 / -1; }
 #ord-workspace > .ord-goal,
