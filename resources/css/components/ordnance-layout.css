@@ -1,0 +1,14 @@
+/* The Blade include order defines component order; these classes define component geometry. */
+#ord-workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
+#ord-workspace > .ord-panel { min-width: 0; margin: 0; }
+#ord-workspace > .ord-span { grid-column: 1 / -1; }
+#ord-workspace > .ord-goal,
+#ord-workspace > .ord-builder,
+#ord-workspace > .ord-outcome,
+#ord-workspace > .ord-craft,
+#ord-workspace > .ord-surface,
+#ord-workspace > .ord-fork-recipes { min-width: 0; }
+@media (max-width: 1120px) {
+  #ord-workspace { grid-template-columns: minmax(0, 1fr); }
+  #ord-workspace > .ord-span { grid-column: auto; }
+}

@@ -33,6 +33,11 @@ class User extends Authenticatable
         return $this->hasMany(Comment::class);
     }
 
+    public function ordnanceRecipes()
+    {
+        return $this->hasMany(OrdnanceRecipe::class);
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';

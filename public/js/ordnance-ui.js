@@ -60,86 +60,95 @@
     S.sy = ids.includes('RMCCyclonite') ? 'RMCCyclonite' : ids[1];
     S.sz = ids.includes('RMCPhoron') ? 'RMCPhoron' : ids[2];
     S.mix = { RMCANFO: 100, RMCCyclonite: 80 };
+    const initialRecipe = readInitialRecipe();
+    if (initialRecipe && D.casings[initialRecipe.casing] && initialRecipe.mix && typeof initialRecipe.mix === 'object') {
+      S.casing = initialRecipe.casing;
+      S.damp = !!initialRecipe.damp;
+      S.mix = Object.fromEntries(Object.entries(initialRecipe.mix).filter(([id, amount]) => D.reagents[id] && Number.isFinite(Number(amount)) && Number(amount) > 0).map(([id, amount]) => [id, Number(amount)]));
+    }
     clampMix();
-    app.innerHTML = layout(fillable);
+    layout(fillable);
+    $('#ord-loading')?.remove();
     bind();
     bindGoal();
     bindSurfaceMouse();
     renderAll();
   }
 
+  function readInitialRecipe() {
+    const encoded = app.dataset.initialRecipe;
+    if (!encoded) return null;
+    try {
+      const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (error) { console.warn('Не удалось прочитать сохранённый рецепт', error); return null; }
+  }
+
   function layout(fillable) {
     const opt = (list, cur, label) => list.map(k => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label(k))}</option>`).join('');
     const ids = Object.keys(D.reagents).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
     const metrics = Object.keys(C.METRICS);
-    return `
-<div class="ord-grid">
-<details class="panel ord-panel ord-goal" id="ord-goal" open><summary class="ord-panel-summary"><span>Подбор под желаемый эффект</span><small>Условия, пресеты и поиск смеси</small></summary><div class="ord-panel-body">
-  <p class="muted">Задайте нужные характеристики (число, «не меньше», «не больше» или «точно»), и система найдёт смесь для выбранного корпуса. Сначала предлагается самая дешёвая, и только если так эффект не получить, более сложный крафт.</p>
-  <div id="goal-presets" class="ord-chips"></div>
-  <div id="goal-tiles" class="goal-tiles"></div>
-  <div id="goal-kills"></div>
-  <div class="ord-controls" id="goal-controls"></div>
-  <div id="goal-result"></div>
-</div></details>
 
-<details class="panel ord-panel" id="ord-builder" open><summary class="ord-panel-summary"><span>Сборщик смеси</span><small>Состав, сырьё и итоговые характеристики</small></summary><div class="ord-panel-body">
-  <div class="ord-controls">
-    <label>Корпус<select id="ord-casing">${opt(fillable, S.casing, k => CASING_RU[k] || pretty(k))}</select></label>
-    <label class="ord-check"><input type="checkbox" id="ord-damp"> Гаситель (спад ×2)</label>
-    <div class="ord-add-wrap"><label for="ord-add-search">Добавить реагент<input type="search" id="ord-add-search" autocomplete="off" placeholder="Поиск по названию…"></label><div id="ord-add-results" class="ord-add-results" role="listbox" aria-label="Результаты поиска реагентов" hidden></div></div>
-    <button type="button" class="button button-outline button-small" id="ord-reset">Очистить</button>
-  </div>
-  <div id="ord-vol" class="ord-vol"></div>
-  <div id="ord-mix" class="ord-mix"></div>
-  <div id="ord-stats" class="ord-stats"></div>
-  <div id="ord-warn" class="muted"></div>
-  <details class="ord-catalog"><summary>Каталог реагентов — все ${Object.keys(D.reagents).length}</summary><div class="ord-catalog-body"><label>Поиск в каталоге<input type="search" id="ord-reagent-filter" placeholder="Название или код реагента…" autocomplete="off"></label><div id="ord-expanded-totals" class="ord-expanded-totals"></div><div id="ord-reagent-catalog" class="ord-reagent-catalog"></div></div></details>
-</div></details>
+    $('#ord-goal-content').innerHTML = `
+      <p class="muted">Задайте нужные характеристики (число, «не меньше», «не больше» или «точно»), и система найдёт смесь для выбранного корпуса. Сначала предлагается самая дешёвая, и только если так эффект не получить, более сложный крафт.</p>
+      <div id="goal-presets" class="ord-chips"></div>
+      <div id="goal-tiles" class="goal-tiles"></div>
+      <div id="goal-kills"></div>
+      <div class="ord-controls" id="goal-controls"></div>
+      <div id="goal-result"></div>`;
 
-<details class="panel ord-panel" id="ord-outcome-panel" open><summary class="ord-panel-summary"><span>Урон и симуляция взрыва</span><small>Местность, осколки, взрыв и огонь</small></summary><div class="ord-panel-body">
-  <h3>Симуляция на местности</h3>
-  <canvas id="ord-sim" class="ord-canvas ord-sim" width="420" height="420"></canvas>
-  <div id="ord-sim-info" class="muted ord-note">Наведите курсор на клетку: покажу расстояние, урон взрыва и огня.</div>
-  <div id="ord-sim-legend" class="ord-legend"></div>
-  <div class="ord-controls">
-    <div><label style=" display: flex; align-items: center;">Цель</label><select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></div>
-    <div><label style=" display: flex; align-items: center;">Дистанция: <b id="ord-dist-v"></b> кл.</label><input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></div>
-    <div><label style=" display: flex; align-items: center;">В огне: <b id="ord-in-v"></b> с</label><input type="range" id="ord-in" min="0" max="30" step="1" value="${S.secIn}"></div>
-    <div><label style=" display: flex; align-items: center;">Горит после: <b id="ord-after-v"></b> с</label><input type="range" id="ord-after" min="0" max="30" step="1" value="${S.secAfter}"></div>
-  </div>
-  <div id="ord-outcome" class="ord-stats"></div>
-  <canvas id="ord-chart" class="ord-canvas" height="220"></canvas>
-</div></details>
+    $('#ord-builder-content').innerHTML = `
+      <div class="ord-controls">
+        <label>Корпус<select id="ord-casing">${opt(fillable, S.casing, k => CASING_RU[k] || pretty(k))}</select></label>
+        <label class="ord-check"><input type="checkbox" id="ord-damp"> Гаситель (спад ×2)</label>
+        <div class="ord-add-wrap"><label for="ord-add-search">Добавить реагент<input type="search" id="ord-add-search" autocomplete="off" placeholder="Поиск по названию…"></label><div id="ord-add-results" class="ord-add-results" role="listbox" aria-label="Результаты поиска реагентов" hidden></div></div>
+        <button type="button" class="button button-outline button-small" id="ord-reset">Очистить</button>
+        ${app.dataset.saveUrl ? `<button type="button" class="button button-small" id="ord-save-recipe">${app.dataset.updateUrl ? 'Обновить рецепт' : 'Сохранить рецепт'}</button>` : `<a class="button button-outline button-small" href="${esc(app.dataset.loginUrl)}">Войти для сохранения</a>`}
+      </div>
+      <div id="ord-vol" class="ord-vol"></div>
+      <div id="ord-mix" class="ord-mix"></div>
+      <div id="ord-stats" class="ord-stats"></div>
+      <div id="ord-warn" class="muted"></div>
+      <details class="ord-catalog"><summary>Каталог реагентов — все ${Object.keys(D.reagents).length}</summary><div class="ord-catalog-body"><label>Поиск в каталоге<input type="search" id="ord-reagent-filter" placeholder="Название или код реагента…" autocomplete="off"></label><div id="ord-expanded-totals" class="ord-expanded-totals"></div><div id="ord-reagent-catalog" class="ord-reagent-catalog"></div></div></details>`;
 
-<details class="panel ord-panel ord-span" id="ord-craft"><summary class="ord-panel-summary"><span>Древо синтеза</span><small>Расчёт сырья и цепочек изготовления</small></summary><div class="ord-panel-body">
-  <p class="muted">Сколько реагентов и реакций нужно на партию гранат с составом из сборщика. Общие промежуточные реагенты считаются один раз, лишнее показано отдельно.</p>
-  <div class="ord-controls">
-    <label>Количество гранат<input type="number" id="craft-n" min="1" max="9999" step="1" value="10"></label>
-    <label>Что изготовить<select id="craft-what"></select></label>
-  </div>
-  <div id="craft-out"></div>
-</div></details>
+    $('#ord-outcome-content').innerHTML = `
+      <h3>Симуляция на местности</h3>
+      <canvas id="ord-sim" class="ord-canvas ord-sim" width="420" height="420"></canvas>
+      <div id="ord-sim-info" class="muted ord-note">Наведите курсор на клетку: покажу расстояние, урон взрыва и огня.</div>
+      <div id="ord-sim-legend" class="ord-legend"></div>
+      <div class="ord-controls">
+        <div><label style="display:flex;align-items:center">Цель</label><select id="ord-target">${opt(D.targets.map(t => t.id), S.target, tName)}</select></div>
+        <div><label style="display:flex;align-items:center">Дистанция: <b id="ord-dist-v"></b> кл.</label><input type="range" id="ord-dist" min="0" max="20" step="0.5" value="${S.dist}"></div>
+        <div><label style="display:flex;align-items:center">В огне: <b id="ord-in-v"></b> с</label><input type="range" id="ord-in" min="0" max="30" step="1" value="${S.secIn}"></div>
+        <div><label style="display:flex;align-items:center">Горит после: <b id="ord-after-v"></b> с</label><input type="range" id="ord-after" min="0" max="30" step="1" value="${S.secAfter}"></div>
+      </div>
+      <div id="ord-outcome" class="ord-stats"></div>
+      <canvas id="ord-chart" class="ord-canvas" height="220"></canvas>`;
 
-<details class="panel ord-panel" id="ord-surface-panel"><summary class="ord-panel-summary"><span>Поверхность смесей</span><small>Исследование влияния трёх реагентов</small></summary><div class="ord-panel-body"><p class="muted ord-help">Каждая точка — состав из трёх выбранных реагентов. Высота показывает выбранную характеристику, цвет — вторую. Нажмите на поверхность, чтобы посмотреть состав и загрузить его в сборщик.</p>
-  <div class="ord-controls">
-    <label>По горизонтали<select id="sx">${opt(ids, S.sx, name)}</select></label>
-    <label>По вертикали<select id="sy">${opt(ids, S.sy, name)}</select></label>
-    <label>Третий реагент<select id="sz">${opt(ids, S.sz, name)}</select></label>
-    <label>Как задан<select id="smode"><option value="fill">Заполняет остаток</option><option value="fixed">Фиксированное количество</option></select></label>
-    <label id="sfixed-wrap" hidden>Количество: <b id="sfixed-v"></b><input type="range" id="sfixed" min="0" max="${casing().vol}" step="1" value="0"></label>
-    <label>Высота по<select id="shm">${opt(metrics, S.hm, k => C.METRICS[k].label)}</select></label>
-    <label>Цвет по<select id="scm">${opt(metrics, S.cm, k => C.METRICS[k].label)}</select></label>
-    <label>Вид<select id="sview"><option value="3d">3D-поверхность</option><option value="2d">2D-карта</option></select></label>
-    <div class="ord-zoom-controls"><button type="button" class="button button-outline button-small" data-surface-zoom="out" aria-label="Отдалить">−</button><button type="button" class="button button-outline button-small" data-surface-zoom="reset">Сброс масштаба</button><button type="button" class="button button-outline button-small" data-surface-zoom="in" aria-label="Приблизить">+</button><span id="ord-zoom-value">100%</span></div>
-  </div>
-  <canvas id="ord-surf" class="ord-canvas ord-surf" height="380"></canvas>
-  <div id="ord-pin" class="ord-stats"></div>
-  <p class="muted">3D: тяните мышью для вращения, колёсико — масштаб. 2D: колёсико — масштаб. Клик по точке закрепляет состав. Масштаб можно сбросить кнопкой.</p>
-</div></details>
+    $('#ord-craft-content').innerHTML = `
+      <p class="muted">Сколько реагентов и реакций нужно на партию гранат с составом из сборщика. Общие промежуточные реагенты считаются один раз, лишнее показано отдельно.</p>
+      <div class="ord-controls">
+        <label>Количество гранат<input type="number" id="craft-n" min="1" max="9999" step="1" value="10"></label>
+        <label>Что изготовить<select id="craft-what"></select></label>
+      </div>
+      <div id="craft-out"></div>`;
 
-<details class="panel ord-panel ord-span" id="ord-recipes-panel"><summary class="ord-panel-summary"><span>Готовые рецепты для корпуса</span><small>Готовые составы под выбранный корпус</small></summary><div class="ord-panel-body"><div id="ord-recipes" class="ord-table-wrap"></div></div></details>
-</div>`;
+    $('#ord-surface-content').innerHTML = `
+      <p class="muted ord-help">Каждая точка — состав из трёх выбранных реагентов. Высота показывает выбранную характеристику, цвет — вторую. Нажмите на поверхность, чтобы посмотреть состав и загрузить его в сборщик.</p>
+      <div class="ord-controls">
+        <label>По горизонтали<select id="sx">${opt(ids, S.sx, name)}</select></label>
+        <label>По вертикали<select id="sy">${opt(ids, S.sy, name)}</select></label>
+        <label>Третий реагент<select id="sz">${opt(ids, S.sz, name)}</select></label>
+        <label>Как задан<select id="smode"><option value="fill">Заполняет остаток</option><option value="fixed">Фиксированное количество</option></select></label>
+        <label id="sfixed-wrap" hidden>Количество: <b id="sfixed-v"></b><input type="range" id="sfixed" min="0" max="${casing().vol}" step="1" value="0"></label>
+        <label>Высота по<select id="shm">${opt(metrics, S.hm, k => C.METRICS[k].label)}</select></label>
+        <label>Цвет по<select id="scm">${opt(metrics, S.cm, k => C.METRICS[k].label)}</select></label>
+        <label>Вид<select id="sview"><option value="3d">3D-поверхность</option><option value="2d">2D-карта</option></select></label>
+        <div class="ord-zoom-controls"><button type="button" class="button button-outline button-small" data-surface-zoom="out" aria-label="Отдалить">−</button><button type="button" class="button button-outline button-small" data-surface-zoom="reset">Сброс масштаба</button><button type="button" class="button button-outline button-small" data-surface-zoom="in" aria-label="Приблизить">+</button><span id="ord-zoom-value">100%</span></div>
+      </div>
+      <canvas id="ord-surf" class="ord-canvas ord-surf" height="380"></canvas>
+      <div id="ord-pin" class="ord-stats"></div>
+      <p class="muted">3D: тяните мышью для вращения, колёсико — масштаб. 2D: колёсико — масштаб. Клик по точке закрепляет состав. Масштаб можно сбросить кнопкой.</p>`;
   }
 
   // ─────────── состояние ───────────
@@ -157,6 +166,7 @@
     $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); resetGoalResult(); $('#sfixed').max = casing().vol; renderAll(); };
     $('#ord-damp').onchange = e => { S.damp = e.target.checked; resetGoalResult(); renderAll(); };
     $('#ord-reset').onclick = () => { S.mix = {}; S.pin = null; renderAll(); };
+    $('#ord-save-recipe')?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('ordnance:save', { detail: { casing: S.casing, damp: S.damp, mix: Object.assign({}, S.mix) } })));
     $('#ord-add-search').oninput = e => { S.addQuery = e.target.value; renderAddResults(); };
     $('#ord-add-search').onfocus = () => { S.addFocused = true; renderAddResults(); };
     $('#ord-add-search').onblur = () => window.setTimeout(() => { S.addFocused = false; renderAddResults(); }, 140);

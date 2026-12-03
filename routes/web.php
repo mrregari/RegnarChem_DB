@@ -10,6 +10,7 @@ use App\Http\Controllers\ReactionController;
 use App\Http\Controllers\ReagentController;
 use App\Http\Controllers\SourceController;
 use App\Http\Controllers\ToolsController;
+use App\Http\Controllers\OrdnanceRecipeController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [ReagentController::class, 'index'])->name('home');
@@ -24,6 +25,8 @@ Route::get('/medbay', [ToolsController::class, 'medbay'])->name('tools.medbay');
 Route::get('/craft-trees', [ToolsController::class, 'trees'])->name('tools.trees');
 Route::get('/maps', [ToolsController::class, 'maps'])->name('tools.maps');
 Route::get('/ordnance', [ToolsController::class, 'ordnance'])->name('tools.ordnance');
+Route::get('/ordnance/recipes', [OrdnanceRecipeController::class, 'index'])->name('tools.ordnance.recipes');
+Route::get('/ordnance/recipes/{recipe}/payload', [OrdnanceRecipeController::class, 'payload'])->whereNumber('recipe')->name('tools.ordnance.recipes.payload');
 Route::get('/ordnance/data', [ToolsController::class, 'ordnanceData'])->name('tools.ordnance.data');
 Route::post('/ordnance/popularity', [ToolsController::class, 'trackOrdnanceReagent'])->middleware('throttle:60,1')->name('tools.ordnance.popularity');
 Route::get('/antag', [ToolsController::class, 'antag'])->name('tools.antag');
@@ -40,6 +43,11 @@ Route::middleware('auth')->group(function () {
 });
 
 Route::middleware(['auth', 'role:user,admin'])->group(function () {
+    Route::post('/ordnance/recipes', [OrdnanceRecipeController::class, 'store'])->middleware('throttle:10,1')->name('tools.ordnance.recipes.store');
+    Route::put('/ordnance/recipes/{recipe}', [OrdnanceRecipeController::class, 'update'])->whereNumber('recipe')->middleware('throttle:20,1')->name('tools.ordnance.recipes.update');
+    Route::delete('/ordnance/recipes/{recipe}', [OrdnanceRecipeController::class, 'destroy'])->whereNumber('recipe')->name('tools.ordnance.recipes.destroy');
+    Route::post('/ordnance/recipes/{recipe}/rating', [OrdnanceRecipeController::class, 'rate'])->whereNumber('recipe')->middleware('throttle:30,1')->name('tools.ordnance.recipes.rate');
+    Route::post('/ordnance/recipes/{recipe}/favorite', [OrdnanceRecipeController::class, 'favorite'])->whereNumber('recipe')->middleware('throttle:60,1')->name('tools.ordnance.recipes.favorite');
     Route::resource('loadouts', EquipmentLoadoutController::class)->only(['create', 'store']);
     Route::post('/comments', [CommentController::class, 'store'])->name('comments.store');
     // Личный кабинет: свои записи, редактирование и удаление

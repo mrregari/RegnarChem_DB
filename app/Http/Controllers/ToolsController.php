@@ -239,12 +239,17 @@ class ToolsController extends Controller
             })->orderBy('name')->get();
         $selected = isset($data['reagent']) ? $reagents->firstWhere('id', (int) $data['reagent']) : null;
         $amount = (float) ($data['amount'] ?? 1);
+        $savedRecipe = null;
+        if ($request->filled('recipe')) {
+            $savedRecipe = \App\Models\OrdnanceRecipe::findOrFail($request->integer('recipe'));
+            abort_unless($savedRecipe->visibility === 'public' || $savedRecipe->user_id === $request->user()?->id, 404);
+        }
         $plan = [];
         $steps = [];
         if ($selected) {
             $this->expandRecipe($selected->id, $amount, $request, $plan, $steps, [], 0);
         }
-        return view('tools.ordnance', compact('reagents', 'selected', 'amount', 'plan', 'steps'));
+        return view('tools.ordnance', compact('reagents', 'selected', 'amount', 'plan', 'steps', 'savedRecipe'));
     }
 
     private function expandRecipe(int $reagentId, float $needed, Request $request, array &$plan, array &$steps, array $path, int $depth): void
