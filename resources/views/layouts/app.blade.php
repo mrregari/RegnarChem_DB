@@ -33,6 +33,7 @@
                 <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a>
                 <a href="{{ route('tools.trees') }}" @if(request()->routeIs('tools.trees')) aria-current="page" @endif>Деревья</a>
                 <a href="{{ route('tools.antag') }}" @if(request()->routeIs('tools.antag')) aria-current="page" @endif>Антагонист</a>
+                <a href="{{ route('tools.mixture') }}" @if(request()->routeIs('tools.mixture')) aria-current="page" @endif>Сборщик смесей</a>
                 <a href="{{ route('tools.ordnance') }}" @if(request()->routeIs('tools.ordnance')) aria-current="page" @endif>Взрывчатка</a>
                 @auth
                     @if(in_array(auth()->user()->role, ['user', 'admin'], true)) <a href="{{ route('favorites.index') }}">Избранное</a> <a href="{{ route('my.index') }}">Мои записи</a> @endif
@@ -57,7 +58,7 @@
         @if($errors->any()) <div class="notice notice-error" role="alert">{{ $errors->first() }}</div> @endif
         <div class="app-layout">
             <section class="page-content">@yield('content')</section>
-            @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'loadouts.index', 'loadouts.show', 'equipment-items.index', ], true))
+            @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'tools.mixture', 'loadouts.index', 'loadouts.show', 'equipment-items.index', ], true))
                 <aside class="source-sidebar" aria-label="Выбор игрового форка">
                     <div class="sidebar-kicker">SOURCE CONTROL // 01</div>
                     <h2>Игровой форк</h2>

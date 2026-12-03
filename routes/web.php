@@ -10,6 +10,7 @@ use App\Http\Controllers\ReactionController;
 use App\Http\Controllers\ReagentController;
 use App\Http\Controllers\SourceController;
 use App\Http\Controllers\ToolsController;
+use App\Http\Controllers\MixtureBuilderController;
 use App\Http\Controllers\OrdnanceRecipeController;
 use Illuminate\Support\Facades\Route;
 
@@ -19,6 +20,8 @@ Route::get('/loadouts', [EquipmentLoadoutController::class, 'index'])->name('loa
 Route::get('/equipment-items', [EquipmentLoadoutController::class, 'catalog'])->name('equipment-items.index');
 Route::get('/equipment-items/search', [EquipmentLoadoutController::class, 'searchItems'])->name('equipment-items.search');
 Route::get('/reactions', [ReactionController::class, 'index'])->name('reactions.index');
+Route::get('/mixture-builder', [MixtureBuilderController::class, 'index'])->name('tools.mixture');
+Route::post('/mixture-builder/plan', [MixtureBuilderController::class, 'plan'])->middleware('throttle:30,1')->name('tools.mixture.plan');
 Route::post('/source', [SourceController::class, 'update'])->name('source.update');
 Route::get('/botany', [ToolsController::class, 'botany'])->name('tools.botany');
 Route::get('/medbay', [ToolsController::class, 'medbay'])->name('tools.medbay');
