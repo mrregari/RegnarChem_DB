@@ -24,14 +24,15 @@
         <nav class="shell navigation" aria-label="Основная навигация">
             <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠</span> <span class="brand-light">Regnar Co.</span></a>
             <div class="nav-links">
-                <span>Временно отсутвуют</span>
-                <!-- <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a> -->
-                <!-- <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a> -->
-                <!-- <a href="{{ route('loadouts.index') }}" @if(request()->routeIs('loadouts.*')) aria-current="page" @endif>Билды</a> -->
-                <!-- <a href="{{ route('equipment-items.index') }}" @if(request()->routeIs('equipment-items.*')) aria-current="page" @endif>Каталог предметов</a> -->
-                <!-- <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a> -->
-                <!-- <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a> -->
-                <!-- <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a> -->
+                <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a>
+                <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a>
+                <a href="{{ route('loadouts.index') }}" @if(request()->routeIs('loadouts.*')) aria-current="page" @endif>Билды</a>
+                <a href="{{ route('equipment-items.index') }}" @if(request()->routeIs('equipment-items.*')) aria-current="page" @endif>Предметы</a>
+                <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a>
+                <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a>
+                <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a>
+                <a href="{{ route('tools.trees') }}" @if(request()->routeIs('tools.trees')) aria-current="page" @endif>Деревья</a>
+                <a href="{{ route('tools.antag') }}" @if(request()->routeIs('tools.antag')) aria-current="page" @endif>Антагонист</a>
                 <a href="{{ route('tools.ordnance') }}" @if(request()->routeIs('tools.ordnance')) aria-current="page" @endif>Взрывчатка</a>
                 @auth
                     @if(in_array(auth()->user()->role, ['user', 'admin'], true)) <a href="{{ route('favorites.index') }}">Избранное</a> <a href="{{ route('my.index') }}">Мои записи</a> @endif

@@ -1,1 +1,1 @@
-//
+import './select-search.js';
