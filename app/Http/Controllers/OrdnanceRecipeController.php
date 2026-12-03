@@ -60,11 +60,34 @@ class OrdnanceRecipeController extends Controller
     public function store(Request $request): JsonResponse
     {
         [$validated, $payload] = $this->validatedRecipe($request);
+        $hash = $this->compositionHash($payload);
+        $existing = OrdnanceRecipe::query()->where('composition_hash', $hash)->first();
+
+        if ($existing) {
+            if ($existing->user_id === $request->user()->id) {
+                return response()->json([
+                    'ok' => true,
+                    'duplicate' => true,
+                    'id' => $existing->id,
+                    'message' => 'Такой состав уже сохранён. Открываю существующую запись.',
+                    'url' => route('tools.ordnance.recipes', ['scope' => 'mine'], false),
+                ]);
+            }
+
+            return response()->json([
+                'ok' => false,
+                'message' => $existing->visibility === 'public'
+                    ? 'Такой состав уже опубликован в общем каталоге. Повторно сохранять его не нужно.'
+                    : 'Такой состав уже сохранён. Создание дубликата невозможно.',
+            ], 409);
+        }
+
         $recipe = $request->user()->ordnanceRecipes()->create([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'visibility' => $validated['visibility'],
             'payload' => $payload,
+            'composition_hash' => $hash,
         ]);
 
         return response()->json(['ok' => true, 'id' => $recipe->id, 'url' => route('tools.ordnance.recipes', ['scope' => 'mine'], false)], 201);
@@ -74,11 +97,27 @@ class OrdnanceRecipeController extends Controller
     {
         abort_unless($recipe->user_id === $request->user()->id, 404);
         [$validated, $payload] = $this->validatedRecipe($request);
+        $hash = $this->compositionHash($payload);
+        $duplicate = OrdnanceRecipe::query()
+            ->where('composition_hash', $hash)
+            ->where('id', '<>', $recipe->id)
+            ->first();
+
+        if ($duplicate) {
+            return response()->json([
+                'ok' => false,
+                'message' => $duplicate->visibility === 'public'
+                    ? 'Такой состав уже опубликован в общем каталоге.'
+                    : 'Такой состав уже сохранён. Создание дубликата невозможно.',
+            ], 409);
+        }
+
         $recipe->update([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
             'visibility' => $validated['visibility'],
             'payload' => $payload,
+            'composition_hash' => $hash,
         ]);
 
         return response()->json(['ok' => true, 'id' => $recipe->id]);
@@ -115,6 +154,23 @@ class OrdnanceRecipeController extends Controller
     {
         abort_unless($recipe->visibility === 'public' || $recipe->user_id === $request->user()->id, 404);
         return response()->json(['id' => $recipe->id, 'title' => $recipe->title, 'payload' => $recipe->payload]);
+    }
+
+    private function compositionHash(array $payload): string
+    {
+        $mix = $payload['mix'] ?? [];
+        ksort($mix, SORT_STRING);
+        foreach ($mix as $id => $amount) {
+            $mix[$id] = round((float) $amount, 3);
+        }
+
+        $canonical = [
+            'casing' => (string) ($payload['casing'] ?? ''),
+            'damp' => (bool) ($payload['damp'] ?? false),
+            'mix' => $mix,
+        ];
+
+        return hash('sha256', json_encode($canonical, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
     }
 
     /** @return array{0: array, 1: array} */

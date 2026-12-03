@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\EquipmentLoadout;
+use App\Models\OrdnanceRecipe;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
@@ -14,6 +15,10 @@ class AdminController extends Controller
     public function index(): View
     {
         $pendingLoadouts = EquipmentLoadout::where('status', 'draft')->with('user')->get();
+        // В модерации показываем все опубликованные составы; приватные записи здесь не раскрываются.
+        $ordnanceRecipes = OrdnanceRecipe::query()->where('visibility', 'public')
+            ->with('user:id,name')->withCount('ratings')->withAvg('ratings', 'rating')
+            ->latest()->get();
         $users = User::orderBy('name')->get();
         $ordnanceData = json_decode(file_get_contents(resource_path('data/ordnance/stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
         $ordnanceNames = json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR)['reagents'] ?? [];
@@ -31,7 +36,7 @@ class AdminController extends Controller
             return [$b->admin_priority, $b->selections, $b->clicks, $a->name] <=> [$a->admin_priority, $a->selections, $a->clicks, $b->name];
         })->values();
 
-        return view('admin.index', compact('pendingLoadouts', 'users', 'ordnanceReagents'));
+        return view('admin.index', compact('pendingLoadouts', 'ordnanceRecipes', 'users', 'ordnanceReagents', 'ordnanceNames'));
     }
 
     public function approveLoadout(EquipmentLoadout $loadout): RedirectResponse

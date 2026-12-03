@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class OrdnanceRecipe extends Model
 {
-    protected $fillable = ['user_id', 'title', 'description', 'visibility', 'payload'];
+    protected $fillable = ['user_id', 'title', 'description', 'visibility', 'payload', 'composition_hash'];
 
     protected $casts = ['payload' => 'array'];
 
