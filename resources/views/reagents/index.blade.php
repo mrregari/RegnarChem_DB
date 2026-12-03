@@ -66,7 +66,7 @@
         </article>
     @empty <div class="panel">Ничего не найдено. Выберите другой форк или измените параметры поиска.</div> @endforelse
 </div>
-<div id="reagent-pagination" hidden aria-hidden="true">@if($reagents->hasMorePages())<a rel="next" href="{{ $reagents->nextPageUrl() }}"></a>@endif</div><p class="muted" id="reagent-load-status" aria-live="polite" style="text-align:center">Прокрути вниз — каталог подгрузит следующую порцию.</p>
+<div id="reagent-pagination" hidden aria-hidden="true">@if($reagents->hasMorePages())<a rel="next" href="?{{ http_build_query(array_merge(request()->query(), ['page' => $reagents->currentPage() + 1])) }}"></a>@endif</div><p class="muted" id="reagent-load-status" aria-live="polite" style="text-align:center">Прокрути вниз — каталог подгрузит следующую порцию.</p>
 
 <div class="reagent-drawer-overlay" id="reagent-drawer-overlay" hidden></div>
 <aside class="reagent-drawer" id="reagent-drawer" role="dialog" aria-modal="true" aria-label="Карточка реагента" aria-hidden="true">
