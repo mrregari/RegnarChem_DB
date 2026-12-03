@@ -49,7 +49,10 @@
   fetch(app.dataset.src, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(data => { D = data; window.__ordReagentMeta = D.reagentMeta || {}; init(); })
-    .catch(e => { app.innerHTML = '<p class="muted">Не удалось загрузить данные калькулятора: ' + esc(e.message) + '</p>'; });
+    .catch(e => {
+    console.error('[ORDNANCE INIT ERROR]', e);
+    app.innerHTML = '<p class="muted">Ошибка калькулятора: ' + esc(e.message) + '</p>';
+});
 
   function init() {
     const fillable = C.fillableCasings(D);
