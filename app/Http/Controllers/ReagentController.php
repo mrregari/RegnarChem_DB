@@ -38,9 +38,10 @@ class ReagentController extends Controller
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
             ->visibleInFork($selectedSource)
             ->when(! ($filters['show_empty'] ?? false), fn ($query) => $query->useful())
-            ->when(($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla', function ($query) {
-                $query->whereNotIn('upstream_id', Reagent::query()->select('upstream_id')->where('source_fork', 'vanilla')->whereNotNull('upstream_id'));
-                $query->where('source_fork', '!=', 'vanilla');
+            ->when(($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla', function ($query) use ($selectedSource) {
+                // Показываем только записи, принадлежащие выбранному форку,
+                // а не унаследованные vanilla/родительские реагенты.
+                $query->where('source_fork', $selectedSource);
             });
         $sort = $filters['sort'] ?? 'name';
         $direction = $filters['direction'] ?? 'asc';
@@ -75,13 +76,15 @@ class ReagentController extends Controller
             ->groupBy('source_fork')->pluck('total', 'source_fork');
 
         $sourceKeys = $reagentCounts->keys()->merge($reactionCounts->keys())->unique()->sort()->values();
-        $sources = $sourceKeys->map(function ($source) use ($sourceLabels, $sourceColors) {
+        // Счётчики показывают количество записей, принадлежащих каждому форку.
+        // Используем уже сгруппированные результаты вместо двух COUNT на каждый источник.
+        $sources = $sourceKeys->map(function ($source) use ($sourceLabels, $sourceColors, $reagentCounts, $reactionCounts) {
             $label = $sourceLabels[$source] ?? $source;
             return [
                 'key' => $source,
                 'label' => $label,
-                'reagents' => (int) Reagent::query()->where('status', 'published')->visibleInFork($source)->count(),
-                'reactions' => (int) \App\Models\Reaction::query()->where('status', 'published')->visibleInFork($source)->count(),
+                'reagents' => (int) ($reagentCounts[$source] ?? 0),
+                'reactions' => (int) ($reactionCounts[$source] ?? 0),
                 'color' => $sourceColors[$source] ?? '#7bd6df',
             ];
         })->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();

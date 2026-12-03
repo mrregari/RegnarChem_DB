@@ -12,13 +12,15 @@
 
     async function filterCatalog(url, addHistory = true) {
         const currentRequest = ++requestId;
+        // Инвалидируем незавершённую подгрузку старой выдачи до начала нового поиска.
+        document.dispatchEvent(new Event('reagent:filters-loading'));
 
         if (status) {
             status.textContent = 'Обновляю каталог…';
         }
 
         try {
-            const nextUrl = new URL(link.href, window.location.href);
+            const nextUrl = new URL(url, window.location.href);
 
             nextUrl.protocol = window.location.protocol;
             nextUrl.host = window.location.host;
