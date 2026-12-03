@@ -3,8 +3,9 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Каталог') // NT-TACTICAL</title>
+    <title>@yield('title', 'Каталог') // Regnar Co.</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
+    <link rel="icon" href="{{ asset('favicon.ico') }}">
 </head>
 <body>
     @php
@@ -21,15 +22,16 @@
     @endphp
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
-            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">◈</span> NT<span class="brand-light">/TACTICAL</span><small>DATABASE v1.0</small></a>
+            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠</span> <span class="brand-light">Regnar Co.</span></a>
             <div class="nav-links">
-                <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a>
-                <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a>
-                <a href="{{ route('loadouts.index') }}" @if(request()->routeIs('loadouts.*')) aria-current="page" @endif>Билды</a>
-                <a href="{{ route('equipment-items.index') }}" @if(request()->routeIs('equipment-items.*')) aria-current="page" @endif>Каталог предметов</a>
-                <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a>
-                <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a>
-                <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a>
+                <span>Временно отсутвуют</span>
+                <!-- <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a> -->
+                <!-- <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a> -->
+                <!-- <a href="{{ route('loadouts.index') }}" @if(request()->routeIs('loadouts.*')) aria-current="page" @endif>Билды</a> -->
+                <!-- <a href="{{ route('equipment-items.index') }}" @if(request()->routeIs('equipment-items.*')) aria-current="page" @endif>Каталог предметов</a> -->
+                <!-- <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a> -->
+                <!-- <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a> -->
+                <!-- <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a> -->
                 <a href="{{ route('tools.ordnance') }}" @if(request()->routeIs('tools.ordnance')) aria-current="page" @endif>Взрывчатка</a>
                 @auth
                     @if(in_array(auth()->user()->role, ['user', 'admin'], true)) <a href="{{ route('favorites.index') }}">Избранное</a> <a href="{{ route('my.index') }}">Мои записи</a> @endif
@@ -61,7 +63,7 @@
                     <p class="sidebar-copy">
                         Фильтр отдельно для раздела: {{ $sourceContextLabel }}.
                     </p>
-                    <form action="{{ route('source.update') }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
+                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
                         <label for="source-select">Текущий источник</label>
                         <select id="source-select" name="source" onchange="this.form.submit()">
                             <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>
@@ -100,7 +102,7 @@
             @endif
         </div>
     </main>
-    <footer class="site-footer"><div class="shell">NANOTRASEN // ТАКТИЧЕСКИЙ АРХИВ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>
+    <footer class="site-footer"><div class="shell">REGNAR CO. // ТАКТИЧЕСКАЯ БАЗА ДАННЫХ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>
     @stack('scripts')
 </body>
 </html>

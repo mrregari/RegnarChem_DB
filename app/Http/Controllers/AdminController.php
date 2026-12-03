@@ -3,9 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\EquipmentLoadout;
-use App\Models\Reaction;
-use App\Models\Reagent;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -14,26 +13,25 @@ class AdminController extends Controller
 {
     public function index(): View
     {
-        $pendingReagents = Reagent::where('status', 'draft')->with('user')->get();
         $pendingLoadouts = EquipmentLoadout::where('status', 'draft')->with('user')->get();
-        $pendingReactions = Reaction::where('status', 'draft')->with('user', 'resultReagent')->get();
         $users = User::orderBy('name')->get();
+        $ordnanceData = json_decode(file_get_contents(resource_path('data/ordnance/stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        $ordnanceNames = json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR)['reagents'] ?? [];
+        $ordnancePopularity = DB::table('ordnance_reagent_popularity')->get()->keyBy('upstream_id');
+        $ordnanceReagents = collect($ordnanceData['reagents'])->keys()->map(function ($id) use ($ordnanceNames, $ordnancePopularity) {
+            $stats = $ordnancePopularity->get($id);
+            return (object) [
+                'id' => $id,
+                'name' => $ordnanceNames[$id] ?? $id,
+                'clicks' => (int) ($stats->clicks ?? 0),
+                'selections' => (int) ($stats->selections ?? 0),
+                'admin_priority' => (int) ($stats->admin_priority ?? 0),
+            ];
+        })->sort(function ($a, $b) {
+            return [$b->admin_priority, $b->selections, $b->clicks, $a->name] <=> [$a->admin_priority, $a->selections, $a->clicks, $b->name];
+        })->values();
 
-        return view('admin.index', compact('pendingReagents', 'pendingLoadouts', 'pendingReactions', 'users'));
-    }
-
-    public function approveReagent(Reagent $reagent): RedirectResponse
-    {
-        $reagent->update(['status' => 'published']);
-
-        return back()->with('success', 'Химикат опубликован.');
-    }
-
-    public function rejectReagent(Reagent $reagent): RedirectResponse
-    {
-        $reagent->update(['status' => 'rejected']);
-
-        return back()->with('success', 'Химикат отклонён.');
+        return view('admin.index', compact('pendingLoadouts', 'users', 'ordnanceReagents'));
     }
 
     public function approveLoadout(EquipmentLoadout $loadout): RedirectResponse
@@ -50,20 +48,26 @@ class AdminController extends Controller
         return back()->with('success', 'Билд отклонён.');
     }
 
-    public function approveReaction(Reaction $reaction): RedirectResponse
+    public function setOrdnancePriority(Request $request, string $upstreamId): RedirectResponse
     {
-        abort_unless($reaction->resultReagent->status === 'published'
-            && Reagent::where('status', 'published')->whereIn('id', array_keys($reaction->ingredients))->count() === count($reaction->ingredients), 422);
-        $reaction->update(['status' => 'published']);
+        $data = $request->validate(['admin_priority' => ['required', 'integer', 'between:-1000,1000']]);
+        $catalog = json_decode(file_get_contents(resource_path('data/ordnance/stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        abort_unless(array_key_exists($upstreamId, $catalog['reagents']), 404);
 
-        return back()->with('success', 'Рецепт опубликован.');
-    }
+        DB::table('ordnance_reagent_popularity')->insertOrIgnore([
+            'upstream_id' => $upstreamId,
+            'clicks' => 0,
+            'selections' => 0,
+            'admin_priority' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('ordnance_reagent_popularity')->where('upstream_id', $upstreamId)->update([
+            'admin_priority' => $data['admin_priority'],
+            'updated_at' => now(),
+        ]);
 
-    public function rejectReaction(Reaction $reaction): RedirectResponse
-    {
-        $reaction->update(['status' => 'rejected']);
-
-        return back()->with('success', 'Рецепт отклонён.');
+        return back()->with('success', 'Приоритет реагента обновлён.');
     }
 
     public function changeRole(Request $request, User $user): RedirectResponse

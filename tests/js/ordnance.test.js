@@ -51,6 +51,15 @@ test('осколки: требование выполнено и учтён ну
   const r = C.solve(D, M15, false, [{ metric: 'shards', value: 10 }, { metric: 'power', value: 50 }], { kind: 'volume' }, OPT);
   assert.ok(r.best.feasible); assert.ok(r.best.mix[D.formula.ironReagent] > 0);
 });
+test('осколки: урон за попадание, бронепробитие и дальность', () => {
+  const st = C.stats(D, { RMCANFO: 100, RMCIron: 80 }, M15, false);
+  const target = D.targets[0];
+  const near = C.outcome(D, st, target, 8, 0, 0).shrapnel;
+  const far = C.outcome(D, st, target, 8.5, 0, 0).shrapnel;
+  assert.strictEqual(near.count, 20); assert.strictEqual(near.damagePerHit, 25);
+  assert.strictEqual(near.armorPen, 20); assert.strictEqual(near.maxDamage, 500);
+  assert.strictEqual(far.count, 0); assert.strictEqual(far.maxDamage, 0);
+});
 test('поражение цели: смесь убивает выбранную цель на дистанции', () => {
   const t = D.targets.find(x => !x.igniteImmune) || D.targets[0];
   const req = { metric: 'kill', target: t.id, dist: 1, secIn: 3, secAfter: 5, level: 'dead' };
@@ -77,6 +86,17 @@ test('исключённый реагент не используется', () =
 test('оператор «точно»: мощность 150 ±1', () => {
   const r = C.solve(D, M15, false, [{ metric: 'power', op: 'eq', value: 150 }], { kind: 'volume' }, OPT);
   assert.ok(r.best.feasible && Math.abs(r.best.stats.power - 150) <= 1, 'мощность ' + r.best.stats.power);
+});
+test('подбор по спаду: точное значение удовлетворяет требованию', () => {
+  const r = C.solve(D, M15, false, [{ metric: 'falloff', op: 'eq', value: 60, tol: 1 }], { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible, 'спад ' + r.best.stats.falloff);
+  assert.ok(Math.abs(r.best.stats.falloff - 60) <= 1, 'полученный спад ' + r.best.stats.falloff);
+});
+test('спад работает как ограничение вместе с другими требованиями', () => {
+  const reqs = [{ metric: 'falloff', op: 'eq', value: 60, tol: 1 }, { metric: 'power', op: 'min', value: 100 }];
+  const r = C.solve(D, M15, false, reqs, { kind: 'effort' }, OPT);
+  assert.ok(r.best.feasible, 'мощность ' + r.best.stats.power + ', спад ' + r.best.stats.falloff);
+  assert.ok(r.best.stats.power >= 100 && Math.abs(r.best.stats.falloff - 60) <= 1);
 });
 test('оператор «не больше»: без осколков и без волны', () => {
   const r = C.solve(D, M15, false, [{ metric: 'shards', op: 'max', value: 0 }, { metric: 'blastRadius', op: 'max', value: 0 }, { metric: 'power', op: 'min', value: 1 }], { kind: 'volume' }, OPT);
@@ -131,6 +151,72 @@ test('карточка характеристик: «волны нет» и по
   const st = C.stats(D, { RMCANFO: 5 }, M15, false), card = C.specCard(D, M15, st, false, {});
   const blast = card.find(l => l.key === 'blast'); assert.strictEqual(blast.value, 'волны нет'); assert.ok(/осколки и огонь/.test(blast.note));
   assert.ok(/дробящий \+ ожоги/.test(card.find(l => l.key === 'epicenter').note));
+});
+
+// ── древо синтеза ──
+const CRAFT = require('../../resources/data/ordnance/recipes_stories_cm.json');
+test('древо АНФО: 1000 ед. = 500 реакций, каждая даёт 2 ед. из 2 селитры и 1 топлива', () => {
+  const t = C.craftTree(CRAFT, 'RMCANFO', 1000);
+  assert.strictEqual(t.batches, 500); assert.strictEqual(t.produced, 1000); assert.strictEqual(t.surplus, 0);
+  const an = t.inputs.find(n => n.id === 'RMCAmmoniumNitrate'), fuel = t.inputs.find(n => n.id === 'RMCWeldingFuel');
+  assert.strictEqual(an.need, 1000); assert.strictEqual(fuel.need, 500); assert.strictEqual(fuel.base, true);
+});
+test('округление партий: 3 ед. АНФО = 2 партии, остаток 1', () => {
+  const t = C.craftTree(CRAFT, 'RMCANFO', 3);
+  assert.strictEqual(t.batches, 2); assert.strictEqual(t.produced, 4); assert.strictEqual(t.surplus, 1);
+});
+test('общий план: количества сходятся, каждый реагент производится не меньше потребности', () => {
+  const plan = C.craftPlan(CRAFT, { RMCANFO: 1000, RMCCyclonite: 800, RMCOctogen: 100 });
+  assert.ok(plan.steps.length >= 5);
+  for (const s of plan.steps) { assert.ok(s.produced >= s.need, s.id); assert.ok(s.surplus >= 0); }
+  // порядок «от простого к сложному»: ингредиент производится раньше продукта
+  const pos = Object.fromEntries(plan.steps.map((s, i) => [s.id, i]));
+  for (const s of plan.steps) for (const k of Object.keys(s.inputs)) if (k in pos) assert.ok(pos[k] < pos[s.id], k + ' раньше ' + s.id);
+  assert.deepStrictEqual(plan.unknown, []);
+});
+test('общий план считает общий промежуточный реагент один раз', () => {
+  // ANFO и октоген оба требуют аммиачную селитру: потребность складывается до округления партий
+  const plan = C.craftPlan(CRAFT, { RMCANFO: 2, RMCOctogen: 2 });
+  const an = plan.steps.find(s => s.id === 'RMCAmmoniumNitrate');
+  assert.strictEqual(an.need, 2 + 1); // 2 для АНФО (одна партия) и 1 для октогена
+  assert.strictEqual(plan.steps.filter(s => s.id === 'RMCAmmoniumNitrate').length, 1);
+});
+test('базовый реагент не раскладывается, неизвестный отмечается', () => {
+  const p1 = C.craftPlan(CRAFT, { RMCWeldingFuel: 10 }); assert.strictEqual(p1.steps.length, 0); assert.strictEqual(p1.base.RMCWeldingFuel, 10);
+  const p2 = C.craftPlan(CRAFT, { RMCNapalmWeak: 5 }); assert.deepStrictEqual(p2.unknown, ['RMCNapalmWeak']);
+});
+test('ингредиенты из любого раздатчика не раскладываются по рецептам', () => {
+  const tree = C.craftTree(CRAFT, 'ArnoldPalmer', 2);
+  const icedTea = tree.inputs.find(n => n.id === 'IcedTea');
+  const ice = icedTea.inputs.find(n => n.id === 'Ice');
+  const tea = icedTea.inputs.find(n => n.id === 'Tea');
+  assert.strictEqual(ice.base, true); assert.strictEqual(ice.dispenser, true);
+  assert.strictEqual(tea.base, true); assert.strictEqual(tea.dispenser, true);
+  const plan = C.craftPlan(CRAFT, { ArnoldPalmer: 2 });
+  assert.strictEqual(plan.base.Ice, 1); assert.strictEqual(plan.base.Tea, 2);
+  assert.strictEqual(plan.base.JuiceLemon, 1); assert.strictEqual(plan.base.Sugar, 1);
+  assert.ok(!plan.steps.some(step => ['Fresium', 'TeaPowder', 'PowderedJuiceLemon'].includes(step.id)));
+});
+
+// ── симуляция ──
+test('форма огня: ромб радиуса r содержит 2r²+2r+1 клеток, звезда 8r+1', () => {
+  const diamond = C.fireTiles({ fireIntensity: 10, reach: 4, star: false }), star = C.fireTiles({ fireIntensity: 10, reach: 4, star: true });
+  assert.strictEqual(diamond.size, 2 * 16 + 2 * 4 + 1); assert.strictEqual(star.size, 8 * 4 + 1);
+  assert.strictEqual(C.fireTiles({ fireIntensity: 0, reach: 4, star: false }).size, 0);
+});
+test('симуляция: центр получает урон эпицентра, карта симметрична, смерть только внутри радиуса', () => {
+  const st = C.stats(D, { RMCANFO: 100, RMCCyclonite: 80 }, M15, false), t = D.targets.find(x => x.id === D.formula.knockdownRef);
+  const sim = C.simulate(D, st, t, 0, 0, 10), at = (x, y) => sim.cells.find(c => c.dx === x && c.dy === y);
+  assert.ok(Math.abs(at(0, 0).blast - st.epicenter * t.coefficient) < 1e-9);
+  assert.strictEqual(at(3, 2).dealt, at(-3, -2).dealt); assert.strictEqual(at(3, 2).dealt, at(2, 3).dealt);
+  for (const c of sim.cells) if (c.d > st.blastRadius + 1e-9) assert.strictEqual(c.blast, 0);
+});
+test('симуляция с огнём: огонь наносит урон только в клетках формы огня', () => {
+  const st = C.stats(D, { RMCNapalm: 40, RMCANFO: 10 }, M15, false), t = D.targets.find(x => !x.igniteImmune && !x.fireImmune) || D.targets[0];
+  assert.ok(st.fireIntensity > 0, 'смесь даёт огонь');
+  const sim = C.simulate(D, st, t, 4, 4, 8);
+  const inside = sim.cells.filter(c => c.inFire), outside = sim.cells.filter(c => !c.inFire);
+  assert.strictEqual(inside.length, sim.fireCount); assert.ok(inside.some(c => c.fire > 0)); assert.ok(outside.every(c => c.fire === 0));
 });
 
 console.log('\nПройдено тестов: ' + passed);

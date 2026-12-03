@@ -2,11 +2,9 @@
 @section('title', 'Мои записи')
 @section('content')
 @php($labels = ['draft' => 'на модерации', 'published' => 'опубликовано', 'rejected' => 'отклонено'])
-<section class="hero compact-hero"><div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div><h1>Мои записи_</h1><p class="muted">Здесь можно изменить или удалить свои реагенты, рецепты и наборы снаряжения. После правки опубликованная запись снова уходит на модерацию.</p></section>
+<section class="hero compact-hero"><div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div><h1>Мои записи_</h1><p class="muted">Здесь можно изменить или удалить свои наборы снаряжения. После правки опубликованная запись снова уходит на модерацию.</p></section>
 
 @foreach([
-    ['title' => 'Реагенты', 'items' => $reagents, 'route' => 'reagents', 'param' => 'reagent', 'show' => 'reagents.show', 'create' => 'reagents.create'],
-    ['title' => 'Рецепты', 'items' => $reactions, 'route' => 'reactions', 'param' => 'reaction', 'show' => null, 'create' => 'reactions.create'],
     ['title' => 'Наборы снаряжения', 'items' => $loadouts, 'route' => 'loadouts', 'param' => 'loadout', 'show' => 'loadouts.show', 'create' => 'loadouts.create'],
 ] as $block)
 <section class="panel">

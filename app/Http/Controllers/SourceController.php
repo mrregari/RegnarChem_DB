@@ -21,7 +21,7 @@ class SourceController extends Controller
                 $query->where('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
                     ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
                     ->orWhere('description', 'like', '%растен%')->orWhere('description', 'like', '%plant%')
-                    ->orWhere('extra_data', 'like', '%plantEffects%');
+                    ->orWhereJsonLength('extra_data->plantEffects', '>', 0);
             });
         }
         $available = $availableQuery->distinct()->pluck('source_fork')->all();

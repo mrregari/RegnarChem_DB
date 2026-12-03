@@ -90,34 +90,19 @@ class ReagentController extends Controller
         return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel'));
     }
 
-    public function create(): View
-    {
-        $categories = Category::where('type', 'reagent')->orderBy('name')->get();
-
-        return view('reagents.create', compact('categories'));
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:5000'],
-            'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
-            'effects' => ['nullable', 'string', 'max:5000'],
-            'category_id' => ['required', Rule::exists('categories', 'id')->where('type', 'reagent')],
-        ]);
-
-        Reagent::create([...$data, 'user_id' => Auth::id(), 'status' => 'draft']);
-
-        return redirect()->route('reagents.index')->with('success', 'Химикат отправлен на модерацию.');
-    }
-
     public function show(Reagent $reagent): View
     {
         abort_unless($reagent->status === 'published' || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
 
         $source = ForkContext::selected(request());
-        abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
+        $ordnancePanel = request()->boolean('ordnance_panel');
+        if ($ordnancePanel && $reagent->status === 'published') {
+            // Ordnance cards are tied to the SS14 dataset and may refer to a reagent
+            // outside the independently selected chemistry fork. Keep the detail public-only.
+            $source = $reagent->source_fork ?: $source;
+        } else {
+            abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
+        }
         $reagent->load(['category', 'user', 'comments.user', 'reactions' => fn ($query) => $query->where('status', 'published')->visibleInFork($source)->with('resultReagent')]);
         $ingredientNames = Reagent::whereIn('id', $reagent->reactions->flatMap(fn ($reaction) => array_keys($reaction->ingredients ?? []))->unique())
             ->pluck('name', 'id');

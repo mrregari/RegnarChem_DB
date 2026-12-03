@@ -22,12 +22,12 @@ class ToolsController extends Controller
         $reagents = $this->baseReagents($request)->with('category')
             ->where(function ($query) {
                 $query->whereHas('category', fn ($c) => $c->where('name', 'like', '%botany%'))
-                    ->orWhere('extra_data', 'like', '%"plantEffects":[{%')
+                    ->orWhereJsonLength('extra_data->plantEffects', '>', 0)
                     ->orWhere('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
                     ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
                     ->orWhere('description', 'like', '%растен%');
             })
-            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")->orWhere('extra_data', 'like', "%{$q}%")))
+            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")->orWhereRaw(\App\Support\Db::text('extra_data').' LIKE ?', ["%{$q}%"])))
             ->orderBy('name')->paginate(24)->withQueryString();
         return view('tools.botany', compact('reagents', 'q'));
     }
@@ -90,19 +90,142 @@ class ToolsController extends Controller
             $json = file_get_contents(resource_path('data/ordnance/stories_cm.json'));
             return json_decode($json, true, 512, JSON_THROW_ON_ERROR);
         });
-        $names = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
+        $ingredientCosts = $this->ordnanceIngredientCosts(array_keys($data['reagents']));
+        $popularity = \Illuminate\Support\Facades\DB::table('ordnance_reagent_popularity')
+            ->whereIn('upstream_id', array_keys($data['reagents']))
+            ->get(['upstream_id', 'clicks', 'selections', 'admin_priority'])
+            ->mapWithKeys(fn ($row) => [$row->upstream_id => [
+                'clicks' => (int) $row->clicks,
+                'selections' => (int) $row->selections,
+                'adminPriority' => (int) $row->admin_priority,
+            ]])->all();
+        $dbReagents = Reagent::query()->whereIn('upstream_id', array_keys($data['reagents']))
             ->orderByRaw("CASE WHEN source_fork LIKE '%stories%' OR source_fork LIKE '%marine%' THEN 1 ELSE 0 END")
-            ->orderBy('id')->pluck('name', 'upstream_id')->all();
+            ->orderBy('id')->get(['id', 'name', 'upstream_id', 'color', 'source_fork']);
+        $names = $dbReagents->pluck('name', 'upstream_id')->all();
+        $reagentMeta = $dbReagents->mapWithKeys(fn ($reagent) => [$reagent->upstream_id => [
+            'id' => $reagent->id,
+            'name' => $reagent->name,
+            'color' => is_string($reagent->color) && preg_match('/^#[0-9a-fA-F]{6}$/', $reagent->color)
+                ? $reagent->color
+                : (($data['reagents'][$reagent->upstream_id]['color'] ?? null) ?: null),
+            'source_fork' => $reagent->source_fork,
+        ]])->all();
         // Словарь русских названий (resources/data/ordnance/names_ru.json) важнее названий из базы.
         $dict = \Illuminate\Support\Facades\Cache::remember('ordnance_names_ru_v1', 3600, function () {
             return json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR);
         });
 
+        $craft = \Illuminate\Support\Facades\Cache::remember('ordnance_craft_v1', 3600, function () {
+            return json_decode(file_get_contents(resource_path('data/ordnance/recipes_stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        });
+
         return response()->json($data + [
+            'craft' => $craft,
             'names' => array_merge($names, $dict['reagents'] ?? []),
+            'reagentMeta' => $reagentMeta,
             'targetNames' => $dict['targets'] ?? [],
             'structureNames' => $dict['structures'] ?? [],
+            'phoronPerUnit' => $ingredientCosts['phoronPerUnit'],
+            'ingredientsPerUnit' => $ingredientCosts['ingredientsPerUnit'],
+            'ingredientNames' => $ingredientCosts['ingredientNames'],
+            'popularity' => $popularity,
         ]);
+    }
+
+    public function trackOrdnanceReagent(Request $request): \Illuminate\Http\Response
+    {
+        $validated = $request->validate([
+            'upstream_id' => ['required', 'string', 'max:128', 'regex:/^[A-Za-z0-9_]+$/'],
+            'action' => ['required', 'in:click,selection'],
+        ]);
+        $data = json_decode(file_get_contents(resource_path('data/ordnance/stories_cm.json')), true, 512, JSON_THROW_ON_ERROR);
+        abort_unless(array_key_exists($validated['upstream_id'], $data['reagents']), 404);
+
+        $table = \Illuminate\Support\Facades\DB::table('ordnance_reagent_popularity');
+        $table->insertOrIgnore([
+            'upstream_id' => $validated['upstream_id'],
+            'clicks' => 0,
+            'selections' => 0,
+            'admin_priority' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $column = $validated['action'] === 'selection' ? 'selections' : 'clicks';
+        $table->where('upstream_id', $validated['upstream_id'])->increment($column);
+
+        return response()->noContent();
+    }
+
+    /**
+     * Раскладывает реагенты калькулятора до базовых компонентов по data.json.
+     * Катализаторы не расходуются; циклические и неизвестные ветки остаются базовыми компонентами.
+     */
+    private function ordnanceIngredientCosts(array $reagentIds): array
+    {
+        $path = base_path('data.json');
+        $stamp = is_file($path) ? (string) filemtime($path) : 'missing';
+
+        return \Illuminate\Support\Facades\Cache::remember('ordnance_ingredient_costs_v2_' . $stamp, 3600, function () use ($reagentIds, $path) {
+            if (! is_file($path)) {
+                return [
+                    'phoronPerUnit' => array_fill_keys($reagentIds, null),
+                    'ingredientsPerUnit' => array_fill_keys($reagentIds, null),
+                    'ingredientNames' => [],
+                ];
+            }
+
+            $chemistry = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
+            $byProduct = [];
+            $priority = [];
+            foreach (($chemistry['reactions'] ?? []) as $reaction) {
+                $source = strtolower((string) ($reaction['source'] ?? ''));
+                $rank = str_contains($source, 'stories') ? 0 : (str_contains($source, 'rmc14') ? 1 : 2);
+                foreach (($reaction['products'] ?? []) as $productId => $amount) {
+                    if (! isset($priority[$productId]) || $rank < $priority[$productId]) {
+                        $byProduct[$productId] = $reaction;
+                        $priority[$productId] = $rank;
+                    }
+                }
+            }
+
+            $expand = function (string $id, float $quantity = 1.0, array $stack = []) use (&$expand, $byProduct): array {
+                if ($quantity <= 0) return [];
+                if ($id === 'RMCPhoron') return ['RMCPhoron' => $quantity];
+                if (isset($stack[$id])) return [$id => $quantity];
+                $reaction = $byProduct[$id] ?? null;
+                $productAmount = (float) ($reaction['products'][$id] ?? 0);
+                if (! $reaction || $productAmount <= 0) return [$id => $quantity];
+
+                $stack[$id] = true;
+                $totals = [];
+                foreach (($reaction['reactants'] ?? []) as $ingredientId => $ingredient) {
+                    if (! empty($ingredient['catalyst'])) continue;
+                    $amount = (float) ($ingredient['amount'] ?? 0);
+                    if ($amount <= 0) continue;
+                    foreach ($expand((string) $ingredientId, $quantity * $amount / $productAmount, $stack) as $baseId => $baseAmount) {
+                        $totals[$baseId] = ($totals[$baseId] ?? 0.0) + $baseAmount;
+                    }
+                }
+                return $totals ?: [$id => $quantity];
+            };
+
+            $ingredientsPerUnit = [];
+            $phoronPerUnit = [];
+            foreach ($reagentIds as $id) {
+                $breakdown = $expand((string) $id);
+                foreach ($breakdown as $baseId => $amount) $breakdown[$baseId] = round($amount, 6);
+                $ingredientsPerUnit[$id] = $breakdown;
+                $phoronPerUnit[$id] = round((float) ($breakdown['RMCPhoron'] ?? 0), 6);
+            }
+
+            $ingredientNames = [];
+            foreach (($chemistry['reagents'] ?? []) as $id => $reagent) {
+                $ingredientNames[$id] = $reagent['nameRu'] ?? $reagent['name'] ?? $id;
+            }
+
+            return compact('phoronPerUnit', 'ingredientsPerUnit', 'ingredientNames');
+        });
     }
 
     public function ordnance(Request $request): View

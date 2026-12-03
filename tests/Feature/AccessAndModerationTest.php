@@ -10,8 +10,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Проверка аутентификации, ролей, модерации и управления своими записями.
- * Требуется тестовая БД (в phpunit.xml: DB_CONNECTION=sqlite, DB_DATABASE=:memory:).
+ * Аутентификация, роли, модерация и управление своими наборами снаряжения.
+ * Тестовая БД: SQLite в памяти (phpunit.xml). Совместимо с Laravel 10–13.
  */
 class AccessAndModerationTest extends TestCase
 {
@@ -22,29 +22,24 @@ class AccessAndModerationTest extends TestCase
         return User::factory()->create(['role' => $role]);
     }
 
-    private function category(string $type = 'reagent'): Category
+    private function category(string $type = 'equipment'): Category
     {
-        return Category::create(['name' => 'Тест '.$type, 'type' => $type]);
+        return Category::create(['name' => 'Тест '.$type.' '.uniqid(), 'type' => $type]);
     }
 
-    private function reagent(User $owner, string $status = 'draft', array $extra = []): Reagent
+    private function loadout(User $owner, string $status = 'draft'): EquipmentLoadout
     {
-        return Reagent::create(array_merge([
-            'name' => 'Тестовый реагент',
-            'description' => 'Описание',
-            'color' => '#112233',
-            'effects' => 'Эффект',
-            'category_id' => $this->category()->id,
-            'user_id' => $owner->id,
-            'status' => $status,
-        ], $extra));
+        return EquipmentLoadout::create([
+            'name' => 'Тестовый набор', 'description' => 'Описание', 'role' => 'Тест',
+            'category_id' => $this->category()->id, 'user_id' => $owner->id, 'status' => $status,
+        ]);
     }
 
     // ───────── аутентификация ─────────
 
     public function test_guest_is_redirected_from_protected_pages(): void
     {
-        $this->get('/reagents/create')->assertRedirect('/login');
+        $this->get('/loadouts/create')->assertRedirect('/login');
         $this->get('/my')->assertRedirect('/login');
         $this->get('/admin')->assertRedirect('/login');
     }
@@ -75,42 +70,36 @@ class AccessAndModerationTest extends TestCase
         $this->actingAs($this->user())->get('/admin')->assertForbidden();
     }
 
-    public function test_admin_can_open_admin_panel(): void
+    public function test_admin_can_open_admin_panel_and_user_can_open_my_page(): void
     {
         $this->actingAs($this->user('admin'))->get('/admin')->assertOk();
+        $this->actingAs($this->user())->get('/my')->assertOk();
     }
 
     public function test_non_admin_cannot_approve(): void
     {
         $owner = $this->user();
-        $reagent = $this->reagent($owner);
-        $this->actingAs($owner)->post("/admin/reagents/{$reagent->id}/approve")->assertForbidden();
-        $this->assertSame('draft', $reagent->fresh()->status);
+        $loadout = $this->loadout($owner);
+        $this->actingAs($owner)->post("/admin/loadouts/{$loadout->id}/approve")->assertForbidden();
+        $this->assertSame('draft', $loadout->fresh()->status);
     }
 
-    // ───────── модерация ─────────
+    // ───────── модерация наборов ─────────
 
-    public function test_new_reagent_is_draft_and_hidden_until_approved(): void
+    public function test_draft_loadout_is_hidden_until_approved(): void
     {
-        $user = $this->user();
-        $category = $this->category();
-        $this->actingAs($user)->post('/reagents', ['name' => 'Новый', 'category_id' => $category->id])->assertRedirect();
+        $loadout = $this->loadout($this->user());
+        $this->get("/loadouts/{$loadout->id}")->assertNotFound();
 
-        $reagent = Reagent::where('name', 'Новый')->firstOrFail();
-        $this->assertSame('draft', $reagent->status);
-
-        auth()->logout();
-        $this->get("/reagents/{$reagent->id}")->assertNotFound();
-
-        $this->actingAs($this->user('admin'))->post("/admin/reagents/{$reagent->id}/approve");
-        $this->assertSame('published', $reagent->fresh()->status);
+        $this->actingAs($this->user('admin'))->post("/admin/loadouts/{$loadout->id}/approve");
+        $this->assertSame('published', $loadout->fresh()->status);
     }
 
     public function test_admin_can_reject(): void
     {
-        $reagent = $this->reagent($this->user());
-        $this->actingAs($this->user('admin'))->post("/admin/reagents/{$reagent->id}/reject");
-        $this->assertSame('rejected', $reagent->fresh()->status);
+        $loadout = $this->loadout($this->user());
+        $this->actingAs($this->user('admin'))->post("/admin/loadouts/{$loadout->id}/reject");
+        $this->assertSame('rejected', $loadout->fresh()->status);
     }
 
     // ───────── роли пользователей ─────────
@@ -129,74 +118,87 @@ class AccessAndModerationTest extends TestCase
         $this->actingAs($admin)->post("/admin/users/{$target->id}/role", ['role' => 'superuser'])->assertSessionHasErrors('role');
     }
 
-    // ───────── редактирование и удаление ─────────
+    // ───────── редактирование и удаление наборов ─────────
 
-    public function test_owner_edits_published_reagent_and_it_returns_to_moderation(): void
+    public function test_owner_edit_returns_published_loadout_to_moderation(): void
     {
         $owner = $this->user();
-        $reagent = $this->reagent($owner, 'published');
+        $loadout = $this->loadout($owner, 'published');
 
-        $this->actingAs($owner)->put("/my/reagents/{$reagent->id}", [
-            'name' => 'Переименован', 'category_id' => $reagent->category_id,
+        $this->actingAs($owner)->put("/my/loadouts/{$loadout->id}", [
+            'name' => 'Переименован', 'role' => 'Новая роль', 'category_id' => $loadout->category_id,
         ])->assertRedirect('/my');
 
-        $reagent->refresh();
-        $this->assertSame('Переименован', $reagent->name);
-        $this->assertSame('draft', $reagent->status);
+        $loadout->refresh();
+        $this->assertSame('Переименован', $loadout->name);
+        $this->assertSame('draft', $loadout->status);
     }
 
     public function test_admin_edit_keeps_status(): void
     {
-        $reagent = $this->reagent($this->user(), 'published');
-        $this->actingAs($this->user('admin'))->put("/my/reagents/{$reagent->id}", [
-            'name' => 'Правка администратора', 'category_id' => $reagent->category_id,
+        $loadout = $this->loadout($this->user(), 'published');
+        $this->actingAs($this->user('admin'))->put("/my/loadouts/{$loadout->id}", [
+            'name' => 'Правка администратора', 'role' => 'Тест', 'category_id' => $loadout->category_id,
         ]);
-        $this->assertSame('published', $reagent->fresh()->status);
+        $this->assertSame('published', $loadout->fresh()->status);
     }
 
-    public function test_user_cannot_edit_or_delete_foreign_reagent(): void
+    public function test_user_cannot_edit_or_delete_foreign_loadout(): void
     {
-        $reagent = $this->reagent($this->user());
+        $loadout = $this->loadout($this->user());
         $stranger = $this->user();
 
-        $this->actingAs($stranger)->get("/my/reagents/{$reagent->id}/edit")->assertForbidden();
-        $this->actingAs($stranger)->put("/my/reagents/{$reagent->id}", ['name' => 'Взлом', 'category_id' => $reagent->category_id])->assertForbidden();
-        $this->actingAs($stranger)->delete("/my/reagents/{$reagent->id}")->assertForbidden();
-        $this->assertDatabaseHas('reagents', ['id' => $reagent->id, 'name' => 'Тестовый реагент']);
+        $this->actingAs($stranger)->get("/my/loadouts/{$loadout->id}/edit")->assertForbidden();
+        $this->actingAs($stranger)->put("/my/loadouts/{$loadout->id}", ['name' => 'Взлом', 'role' => 'x', 'category_id' => $loadout->category_id])->assertForbidden();
+        $this->actingAs($stranger)->delete("/my/loadouts/{$loadout->id}")->assertForbidden();
+        $this->assertDatabaseHas('equipment_loadouts', ['id' => $loadout->id, 'name' => 'Тестовый набор']);
     }
 
-    public function test_imported_game_data_cannot_be_edited_even_by_admin(): void
-    {
-        $reagent = $this->reagent($this->user(), 'published', ['upstream_id' => 'Ethanol', 'source_fork' => 'vanilla']);
-        $admin = $this->user('admin');
-
-        $this->actingAs($admin)->put("/my/reagents/{$reagent->id}", ['name' => 'X', 'category_id' => $reagent->category_id])->assertForbidden();
-        $this->actingAs($admin)->delete("/my/reagents/{$reagent->id}")->assertForbidden();
-        $this->assertDatabaseHas('reagents', ['id' => $reagent->id]);
-    }
-
-    public function test_owner_deletes_own_reagent_and_loadout(): void
+    public function test_owner_deletes_own_loadout(): void
     {
         $owner = $this->user();
-        $reagent = $this->reagent($owner);
-        $this->actingAs($owner)->delete("/my/reagents/{$reagent->id}")->assertRedirect('/my');
-        $this->assertDatabaseMissing('reagents', ['id' => $reagent->id]);
-
-        $loadout = EquipmentLoadout::create([
-            'name' => 'Набор', 'role' => 'Тест', 'category_id' => $this->category('equipment')->id,
-            'user_id' => $owner->id, 'status' => 'draft',
-        ]);
+        $loadout = $this->loadout($owner);
         $this->actingAs($owner)->delete("/my/loadouts/{$loadout->id}")->assertRedirect('/my');
         $this->assertDatabaseMissing('equipment_loadouts', ['id' => $loadout->id]);
     }
 
+    // ───────── добавление реагентов и рецептов отключено ─────────
+
+    public function test_adding_reagents_and_reactions_is_not_available(): void
+    {
+        $admin = $this->user('admin');
+        $this->actingAs($admin)->get('/reagents/create')->assertNotFound();
+        $this->actingAs($admin)->post('/reagents', ['name' => 'X'])->assertStatus(405);
+        $this->actingAs($admin)->get('/reactions/create')->assertNotFound();
+        $this->actingAs($admin)->post('/reactions', ['name' => 'X'])->assertStatus(405);
+    }
+
+    // ───────── переносимость запросов между СУБД ─────────
+
+    public function test_useful_scope_uses_portable_json_functions(): void
+    {
+        $owner = $this->user();
+        $category = $this->category('reagent');
+        $base = ['category_id' => $category->id, 'user_id' => $owner->id, 'status' => 'published', 'description' => '', 'effects' => ''];
+
+        $withMechanics = Reagent::create($base + ['name' => 'A', 'extra_data' => ['verifiedMechanics' => ['[Digestion] Effect: Satiate']]]);
+        $withPlant = Reagent::create($base + ['name' => 'B', 'extra_data' => ['plantEffects' => [['kind' => 'PlantAdjustWater']]]]);
+        $empty = Reagent::create($base + ['name' => 'C', 'extra_data' => ['verifiedMechanics' => []]]);
+        $described = Reagent::create(array_merge($base, ['name' => 'D', 'description' => 'Есть описание']));
+
+        $ids = Reagent::useful()->pluck('id')->all();
+        $this->assertContains($withMechanics->id, $ids);
+        $this->assertContains($withPlant->id, $ids);
+        $this->assertContains($described->id, $ids);
+        $this->assertNotContains($empty->id, $ids);
+    }
+
     // ───────── сидер и команда ─────────
 
-    public function test_seeder_creates_admin_and_demo_drafts(): void
+    public function test_seeder_creates_admin_and_demo_loadout(): void
     {
         $this->seed();
         $this->assertSame('admin', User::where('email', 'admin@ss14.local')->value('role'));
-        $this->assertDatabaseHas('reagents', ['name' => 'Демо: тестовый реагент', 'status' => 'draft']);
         $this->assertDatabaseHas('equipment_loadouts', ['name' => 'Демо: тестовый набор', 'status' => 'draft']);
     }
 

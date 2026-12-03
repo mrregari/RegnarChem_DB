@@ -26,9 +26,10 @@ class Reagent extends Model
         return $query->where(function (Builder $q) {
             $q->whereRaw("TRIM(COALESCE(description, '')) <> ''")
                 ->orWhereRaw("TRIM(COALESCE(effects, '')) <> ''")
-                ->orWhere('extra_data', 'like', '%"verifiedMechanics":[%')
-                ->orWhere('extra_data', 'like', '%"plantEffects":[{%')
-                ->orWhere('extra_data', 'like', '%"effectTags":[%');
+                // whereJsonLength работает одинаково на SQLite, MySQL/MariaDB и PostgreSQL (LIKE по json нет)
+                ->orWhereJsonLength('extra_data->verifiedMechanics', '>', 0)
+                ->orWhereJsonLength('extra_data->plantEffects', '>', 0)
+                ->orWhereJsonLength('extra_data->effectTags', '>', 0);
         });
     }
 

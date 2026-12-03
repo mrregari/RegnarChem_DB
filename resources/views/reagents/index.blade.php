@@ -18,16 +18,15 @@
 <div class="section-heading">
     <div>
         <div class="eyebrow">LOCAL CHEMISTRY DATABASE</div>
-        <h2>{{ $selectedSourceLabel ? 'Химикаты // '.$selectedSourceLabel : 'Общий каталог химикатов' }} <span class="muted">// {{ $reagents->total() }}</span></h2>
+        <h2>{{ $selectedSourceLabel ? 'Химикаты // '.$selectedSourceLabel : 'Общий каталог химикатов' }}<span class="muted">// <span id="reagent-total">{{ $reagents->total() }}</span></span></h2>
     </div>
-    @if(auth()->check() && auth()->user()->role !== 'guest') <a class="button button-outline" href="{{ route('reagents.create') }}">+ Добавить химикат</a> @endif
 </div>
 
 <div class="panel reagent-selection-panel">
     <div class="section-heading"><div><h3>Быстрый выбор реагентов</h3><p class="muted">Отметь реагенты в результатах поиска — список выбранного можно скопировать для рецепта или заметок.</p></div><button type="button" class="button button-outline" id="copy-selected-reagents">Копировать выбранное</button></div>
     <div id="selected-reagents-list" class="selected-reagents-list"><span class="muted">Пока ничего не выбрано.</span></div>
 </div>
-<form class="toolbar" action="{{ route('reagents.index') }}" method="GET">
+<form id="reagent-filter-form" class="toolbar" action="{{ route('reagents.index', [], false) }}" method="GET">
     <label>ПОИСК <input name="q" type="search" maxlength="100" value="{{ request('q') }}" placeholder="Название или описание..."></label>
     <label>КАТЕГОРИЯ <select name="category"><option value="">Все категории</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(request('category') == $category->id)>{{ $category->name }}</option>@endforeach</select></label>
     <label>СОРТИРОВКА <select name="sort"><option value="name" @selected(request('sort', 'name') === 'name')>Название</option><option value="effects" @selected(request('sort') === 'effects')>Эффекты</option><option value="category" @selected(request('sort') === 'category')>Категория</option></select></label>
@@ -35,7 +34,7 @@
     <label class="reagent-unique-toggle"><input type="checkbox" name="show_empty" value="1" @checked(request()->boolean('show_empty'))> Показывать реагенты без описания и эффектов</label>
     <label class="reagent-unique-toggle"><input type="checkbox" name="unique_only" value="1" @checked(request()->boolean('unique_only'))> Только уникальные реагенты выбранного форка</label>
     <button class="button" type="submit">Найти →</button>
-    @if(request()->hasAny(['q', 'category']))<a class="button button-outline" href="{{ route('reagents.index') }}">Сбросить фильтры</a>@endif
+    @if(request()->hasAny(['q', 'category']))<a class="button button-outline" href="{{ route('reagents.index', [], false) }}">Сбросить фильтры</a>@endif
 </form>
 
 <div class="grid">
@@ -67,7 +66,7 @@
         </article>
     @empty <div class="panel">Ничего не найдено. Выберите другой форк или измените параметры поиска.</div> @endforelse
 </div>
-<div class="pagination" id="reagent-pagination">{{ $reagents->links() }}</div><p class="muted" id="reagent-load-status" aria-live="polite" style="text-align:center">Прокрути вниз — каталог подгрузит следующую страницу.</p>
+<div id="reagent-pagination" hidden aria-hidden="true">@if($reagents->hasMorePages())<a rel="next" href="{{ $reagents->nextPageUrl() }}"></a>@endif</div><p class="muted" id="reagent-load-status" aria-live="polite" style="text-align:center">Прокрути вниз — каталог подгрузит следующую порцию.</p>
 
 <div class="reagent-drawer-overlay" id="reagent-drawer-overlay" hidden></div>
 <aside class="reagent-drawer" id="reagent-drawer" role="dialog" aria-modal="true" aria-label="Карточка реагента" aria-hidden="true">
@@ -116,12 +115,13 @@
 <script>
 (() => {
  const list=document.getElementById('selected-reagents-list'); const copy=document.getElementById('copy-selected-reagents'); const chosen=new Map();
- const results=document.querySelector('.grid'); const pagination=document.getElementById('reagent-pagination'); const status=document.getElementById('reagent-load-status'); let loading=false; let finished=false;
+ const results=document.querySelector('.grid'); const pagination=document.getElementById('reagent-pagination'); const status=document.getElementById('reagent-load-status'); let loading=false, finished=false;
+ document.addEventListener('reagent:filters-updated', () => {finished=false;loading=false; if(status) status.textContent='Прокрути вниз — каталог подгрузит следующую порцию.'; if(status) observer.observe(status);});
  function render(){list.replaceChildren();if(!chosen.size){const empty=document.createElement('span');empty.className='muted';empty.textContent='Пока ничего не выбрано.';list.append(empty);return;}for(const [id,item] of chosen){const chip=document.createElement('button');chip.type='button';chip.className='tag selected-reagent-chip';chip.textContent=item.name+(item.proto?' · '+item.proto:'')+' ×';chip.title='Убрать из выбранного';chip.addEventListener('click',()=>{chosen.delete(id);const cb=[...document.querySelectorAll('.reagent-pick-input')].find(c=>c.value===id);if(cb)cb.checked=false;render();});list.append(chip);}}
  document.addEventListener('change',e=>{const cb=e.target.closest('.reagent-pick-input');if(!cb)return;if(cb.checked)chosen.set(cb.value,{name:cb.dataset.name||'',proto:cb.dataset.proto||''});else chosen.delete(cb.value);render();});
  copy?.addEventListener('click',async()=>{const text=[...chosen.values()].map(x=>x.name+(x.proto?' ['+x.proto+']':'')).join('\n');if(!text){copy.textContent='Сначала выбери реагенты';return;}try{await navigator.clipboard.writeText(text);copy.textContent='Скопировано ✓';}catch(e){copy.textContent=text;}});
  function nextLink(){return pagination?.querySelector('a[rel="next"]')||pagination?.querySelector('a[aria-label*="Next"],a[aria-label*="Следующ"]');}
- async function loadMore(){if(loading||finished)return;const link=nextLink();if(!link){finished=true;if(status)status.textContent='Все химикаты загружены.';return;}loading=true;if(status)status.textContent='Загружаю ещё химикаты…';try{const response=await fetch(link.href,{headers:{'X-Requested-With':'XMLHttpRequest'}});if(!response.ok)throw new Error('HTTP '+response.status);const html=await response.text();const doc=new DOMParser().parseFromString(html,'text/html');const cards=[...doc.querySelectorAll('.grid .reagent-card')];if(!cards.length){finished=true;if(status)status.textContent='Все химикаты загружены.';return;}cards.forEach(card=>results.append(card));const nextPagination=doc.getElementById('reagent-pagination');if(nextPagination&&pagination)pagination.innerHTML=nextPagination.innerHTML;else finished=true;if(status)status.textContent=finished?'Все химикаты загружены.':'Прокрути вниз для следующей порции.';}catch(error){if(status)status.textContent='Не удалось загрузить следующую порцию. Используй ссылки страниц ниже.';}finally{loading=false;}}
+ async function loadMore(){if(loading||finished)return;const link=nextLink();if(!link){finished=true;if(status)status.textContent='Все химикаты загружены.';observer.unobserve(status);return;}loading=true;if(status)status.textContent='Загружаю ещё химикаты…';try{const response=await fetch(link.href,{headers:{'X-Requested-With':'XMLHttpRequest'},credentials:'same-origin'});if(!response.ok)throw new Error('HTTP '+response.status);const html=await response.text();const doc=new DOMParser().parseFromString(html,'text/html');const cards=[...doc.querySelectorAll('.grid .reagent-card')];if(!cards.length){finished=true;if(status)status.textContent='Все химикаты загружены.';observer.unobserve(status);return;}cards.forEach(card=>results.append(card));const nextPagination=doc.getElementById('reagent-pagination');if(nextPagination&&pagination)pagination.innerHTML=nextPagination.innerHTML;else finished=true;if(!nextLink())finished=true;if(status)status.textContent=finished?'Все химикаты загружены.':'Прокрути вниз для следующей порции.';if(finished)observer.unobserve(status);}catch(error){if(status)status.textContent='Не удалось загрузить следующую порцию. Прокрути ещё раз, чтобы повторить.';}finally{loading=false;}}
  const observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))loadMore();},{rootMargin:'700px'});if(status)observer.observe(status);
 })();
 </script>
@@ -130,3 +130,6 @@
 .reagent-unique-toggle{display:flex;align-items:center;gap:.45rem}.reagent-unique-toggle input{width:auto}.reagent-selectable{position:relative}.reagent-pick{display:flex;align-items:center;gap:.45rem;font-size:var(--fs-sm);color:var(--muted,#9bb);margin-bottom:.55rem;cursor:pointer}.reagent-pick input{width:auto}.reagent-card-link{display:block;color:inherit;text-decoration:none}.reagent-card-link:hover h3{text-decoration:underline}.reagent-selection-panel{margin:1rem 0}.selected-reagents-list{display:flex;flex-wrap:wrap;gap:.5rem}.selected-reagent-chip{cursor:pointer;border:1px solid var(--line,#344)}
 </style>
 
+@push('scripts')
+    <script src="{{ asset('js/reagents.js') }}" defer></script>
+@endpush

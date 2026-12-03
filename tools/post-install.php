@@ -23,9 +23,12 @@ if (! is_file($root.'/artisan') || ! is_file($root.'/composer.json')) {
 }
 $composer = json_decode((string) file_get_contents($root.'/composer.json'), true);
 $framework = $composer['require']['laravel/framework'] ?? '';
-if (! preg_match('/\^?10\./', $framework)) {
-    $say("ВНИМАНИЕ: laravel/framework = '{$framework}', ожидается ^10.x. Проект рассчитан на Laravel 10.");
+$major = preg_match('/(\d+)/', $framework, $vm) ? (int) $vm[1] : 10;
+if ($major < 10) {
+    $say("ВНИМАНИЕ: laravel/framework = '{$framework}'. Проект рассчитан на Laravel 10–13.");
 }
+$legacy = is_file($root.'/app/Http/Kernel.php'); // Laravel 10: есть Http/Kernel.php, в 11+ его нет
+$say($legacy ? 'Обнаружен Laravel 10 (классический Kernel).' : "Обнаружен Laravel {$major} (настройка в bootstrap/app.php).");
 
 // 1. Стандартные миграции Laravel 10 конфликтуют с миграцией пользователей проекта.
 if (is_file($root.'/database/migrations/0001_01_01_000000_create_users_table.php')) {
@@ -55,6 +58,22 @@ if (is_file($kernelPath)) {
         }
     } else {
         $say('Алиас «role» уже есть.');
+    }
+}
+$bootstrap = $root.'/bootstrap/app.php';
+if (! $legacy && is_file($bootstrap)) {
+    $app = (string) file_get_contents($bootstrap);
+    if (strpos($app, 'CheckRole') === false) {
+        $count = 0;
+        $app = preg_replace('/(->withMiddleware\(function \(Middleware \$middleware\)(?:: void)? \{\s*\n)/', "$1        \$middleware->alias(['role' => \\App\\Http\\Middleware\\CheckRole::class]);\n", $app, 1, $count);
+        if ($count === 1) {
+            file_put_contents($bootstrap, $app);
+            $say('В bootstrap/app.php добавлен алиас middleware «role».');
+        } else {
+            $say('ОШИБКА: не удалось найти withMiddleware в bootstrap/app.php. Добавьте вручную: $middleware->alias([\'role\' => \\App\\Http\\Middleware\\CheckRole::class]);');
+        }
+    } else {
+        $say('Алиас «role» уже есть в bootstrap/app.php.');
     }
 }
 $consolePath = $root.'/app/Console/Kernel.php';
@@ -96,7 +115,7 @@ if (is_file($envPath)) {
             $say('Создан пустой файл базы database/database.sqlite.');
         }
     }
-    $set('CACHE_DRIVER', 'file');
+    $set($legacy ? 'CACHE_DRIVER' : 'CACHE_STORE', 'file');
     $set('SESSION_DRIVER', 'file');
     foreach (['SEED_ADMIN_PASSWORD' => 'Admin-12345', 'SEED_USER_PASSWORD' => 'User-12345', 'DATA_AUTO_UPDATE' => 'true'] as $k => $v) {
         if (! preg_match('/^'.$k.'=/m', $env)) {

@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\View;
+use Illuminate\Support\Facades\URL;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -15,6 +16,9 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        if (app()->environment('production')) {
+            URL::forceScheme('https');
+        }
         View::composer('layouts.app', function ($view): void {
             $context = ForkContext::context(request());
             $selectedSource = ForkContext::selected(request(), $context);
@@ -27,7 +31,7 @@ class AppServiceProvider extends ServiceProvider
                         $query->where('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
                             ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
                             ->orWhere('description', 'like', '%растен%')->orWhere('description', 'like', '%plant%')
-                            ->orWhere('extra_data', 'like', '%plantEffects%');
+                            ->orWhereJsonLength('extra_data->plantEffects', '>', 0);
                     });
                 }
                 $counts = $countQuery->select('source_fork', DB::raw('COUNT(*) as total'))->groupBy('source_fork')->orderBy('source_fork')->get()->keyBy('source_fork');

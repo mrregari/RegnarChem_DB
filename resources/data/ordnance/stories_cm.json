@@ -525,7 +525,10 @@
   "stunStrongDivisor": 25.0,
   "stunStrongGate": 10.0,
   "stunWeakDivisor": 2.5,
-  "wallRef": "WallXenoResin"
+  "wallRef": "WallXenoResin",
+  "shrapnelDamage": 25,
+  "shrapnelArmorPen": 20,
+  "shrapnelMaxRange": 8
  },
  "marines": [
   {
