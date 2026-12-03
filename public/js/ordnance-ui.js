@@ -85,7 +85,7 @@
   function layout(fillable) {
     const opt = (list, cur, label) => list.map(k => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(label(k))}</option>`).join('');
     const ids = Object.keys(D.reagents).sort((a, b) => name(a).localeCompare(name(b), 'ru'));
-    const metrics = Object.keys(C.METRICS);
+    const metrics = Object.keys(C.REQ);
 
     $('#ord-goal-content').innerHTML = `
       <p class="muted">Задайте нужные характеристики (число, «не меньше», «не больше» или «точно»), и система найдёт смесь для выбранного корпуса. Сначала предлагается самая дешёвая, и только если так эффект не получить, более сложный крафт.</p>
