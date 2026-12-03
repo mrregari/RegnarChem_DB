@@ -6,7 +6,7 @@
 #ord-workspace > .ord-builder,
 #ord-workspace > .ord-outcome,
 #ord-workspace > .ord-craft,
-#ord-workspace > .ord-surface,
+#ord-workspace > .ord-color,
 #ord-workspace > .ord-fork-recipes { min-width: 0; }
 @media (max-width: 1120px) {
   #ord-workspace { grid-template-columns: minmax(0, 1fr); }

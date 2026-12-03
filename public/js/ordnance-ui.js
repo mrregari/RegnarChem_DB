@@ -32,7 +32,7 @@
   });
   const S = { craft: { n: 10, what: 'all' }, casing: null, damp: false, mix: {}, target: null, dist: 2, secIn: 3, secAfter: 5,
     goal: { spec: blankSpec(), enabled: { power: false, falloff: false, blast: false, epicenter: false, shards: false, fire: false, knock: false, wall: false }, strictFalloff: false, kills: [], obj: { kind: 'effort' }, maxSteps: null, exclude: new Set(), result: null, compare: null, busy: false },
-    sx: null, sy: null, sz: null, mode: 'fill', fixed: 0, hm: 'power', cm: 'power', view: '3d', yaw: 0.7, pitch: 0.75, zoom: 1, addQuery: '', catalogQuery: '', catalogOpen: new Set(), addFocused: false, pin: null };
+    addQuery: '', catalogQuery: '', catalogOpen: new Set(), addFocused: false };
 
   // ─────────── русские названия (словарь с сервера; код реагента никогда не показывается) ───────────
   const pretty = id => String(id).replace(/^(RMC|CM|Xeno)+/, '').replace(/([a-zа-я0-9])([A-ZА-Я])/g, '$1 $2').trim() || String(id);
@@ -55,10 +55,6 @@
     const fillable = C.fillableCasings(D);
     S.casing = fillable.includes('RMCM15GrenadeCasing') ? 'RMCM15GrenadeCasing' : fillable[0];
     S.target = D.targets[0] && D.targets[0].id;
-    const ids = Object.keys(D.reagents);
-    S.sx = ids.includes('RMCANFO') ? 'RMCANFO' : ids[0];
-    S.sy = ids.includes('RMCCyclonite') ? 'RMCCyclonite' : ids[1];
-    S.sz = ids.includes('RMCPhoron') ? 'RMCPhoron' : ids[2];
     S.mix = { RMCANFO: 100, RMCCyclonite: 80 };
     const initialRecipe = readInitialRecipe();
     if (initialRecipe && D.casings[initialRecipe.casing] && initialRecipe.mix && typeof initialRecipe.mix === 'object') {
@@ -71,7 +67,6 @@
     $('#ord-loading')?.remove();
     bind();
     bindGoal();
-    bindSurfaceMouse();
     renderAll();
   }
 
@@ -133,22 +128,14 @@
       </div>
       <div id="craft-out"></div>`;
 
-    $('#ord-surface-content').innerHTML = `
-      <p class="muted ord-help">Каждая точка — состав из трёх выбранных реагентов. Высота показывает выбранную характеристику, цвет — вторую. Нажмите на поверхность, чтобы посмотреть состав и загрузить его в сборщик.</p>
-      <div class="ord-controls">
-        <label>По горизонтали<select id="sx">${opt(ids, S.sx, name)}</select></label>
-        <label>По вертикали<select id="sy">${opt(ids, S.sy, name)}</select></label>
-        <label>Третий реагент<select id="sz">${opt(ids, S.sz, name)}</select></label>
-        <label>Как задан<select id="smode"><option value="fill">Заполняет остаток</option><option value="fixed">Фиксированное количество</option></select></label>
-        <label id="sfixed-wrap" hidden>Количество: <b id="sfixed-v"></b><input type="range" id="sfixed" min="0" max="${casing().vol}" step="1" value="0"></label>
-        <label>Высота по<select id="shm">${opt(metrics, S.hm, k => C.METRICS[k].label)}</select></label>
-        <label>Цвет по<select id="scm">${opt(metrics, S.cm, k => C.METRICS[k].label)}</select></label>
-        <label>Вид<select id="sview"><option value="3d">3D-поверхность</option><option value="2d">2D-карта</option></select></label>
-        <div class="ord-zoom-controls"><button type="button" class="button button-outline button-small" data-surface-zoom="out" aria-label="Отдалить">−</button><button type="button" class="button button-outline button-small" data-surface-zoom="reset">Сброс масштаба</button><button type="button" class="button button-outline button-small" data-surface-zoom="in" aria-label="Приблизить">+</button><span id="ord-zoom-value">100%</span></div>
+    $('#ord-color-content').innerHTML = `
+      <p class="muted">Выберите цвет. Подборщик рассчитает пропорции красителей для бесцветной основы «Арнольд Палмер». Основа сохраняет огненный эффект; отсутствие окраски не означает отсутствие огня.</p>
+      <div class="ord-color-picker">
+        <label>Целевой цвет<input type="color" id="ord-color-target" value="#ff356f"></label>
+        <div class="ord-color-preview" id="ord-color-preview" aria-label="Предпросмотр цвета"></div>
+        <div class="ord-color-meta"><span>Целевой цвет</span><b id="ord-color-hex">#FF356F</b></div>
       </div>
-      <canvas id="ord-surf" class="ord-canvas ord-surf" height="380"></canvas>
-      <div id="ord-pin" class="ord-stats"></div>
-      <p class="muted">3D: тяните мышью для вращения, колёсико — масштаб. 2D: колёсико — масштаб. Клик по точке закрепляет состав. Масштаб можно сбросить кнопкой.</p>`;
+      <div id="ord-color-result" class="ord-color-result"></div>`;
   }
 
   // ─────────── состояние ───────────
@@ -163,9 +150,9 @@
   const resetGoalResult = () => { S.goal.result = null; S.goal.compare = null; };
 
   function bind() {
-    $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); resetGoalResult(); $('#sfixed').max = casing().vol; renderAll(); };
+    $('#ord-casing').onchange = e => { S.casing = e.target.value; clampMix(); resetGoalResult(); renderAll(); };
     $('#ord-damp').onchange = e => { S.damp = e.target.checked; resetGoalResult(); renderAll(); };
-    $('#ord-reset').onclick = () => { S.mix = {}; S.pin = null; renderAll(); };
+    $('#ord-reset').onclick = () => { S.mix = {}; renderAll(); };
     $('#ord-save-recipe')?.addEventListener('click', () => document.dispatchEvent(new CustomEvent('ordnance:save', { detail: { casing: S.casing, damp: S.damp, mix: Object.assign({}, S.mix) } })));
     $('#ord-add-search').oninput = e => { S.addQuery = e.target.value; renderAddResults(); };
     $('#ord-add-search').onfocus = () => { S.addFocused = true; renderAddResults(); };
@@ -175,10 +162,7 @@
     for (const [id, key] of [['ord-dist', 'dist'], ['ord-in', 'secIn'], ['ord-after', 'secAfter']]) {
       $('#' + id).oninput = e => { S[key] = parseFloat(e.target.value); renderOutcome(); };
     }
-    for (const [id, key] of [['sx', 'sx'], ['sy', 'sy'], ['sz', 'sz'], ['shm', 'hm'], ['scm', 'cm'], ['sview', 'view'], ['smode', 'mode']]) {
-      $('#' + id).onchange = e => { S[key] = e.target.value; S.pin = null; renderSurface(); };
-    }
-    $('#sfixed').oninput = e => { S.fixed = parseFloat(e.target.value); renderSurface(); };
+    $('#ord-color-target').oninput = e => renderColorPicker(e.target.value);
     app.addEventListener('input', e => {
       const row = e.target.closest('[data-mix]');
       if (!row) return;
@@ -193,14 +177,10 @@
       if (add) { trackPopularity(add.dataset.addReagent, 'selection'); addMix(add.dataset.addReagent); S.addQuery = ''; S.addFocused = false; $('#ord-add-search').value = ''; renderAll(); return; }
       const reagentCard = e.target.closest('[data-ord-reagent]');
       if (reagentCard) trackPopularity(reagentCard.dataset.ordReagent, 'click');
-      const zoom = e.target.closest('[data-surface-zoom]');
-      if (zoom) { S.zoom = zoom.dataset.surfaceZoom === 'reset' ? 1 : C.clamp(S.zoom * (zoom.dataset.surfaceZoom === 'in' ? 1.2 : 1 / 1.2), 0.5, 3); drawSurface(); updateZoomLabel(); return; }
       const rec = e.target.closest('[data-recipe]');
       if (rec) { S.mix = Object.assign({}, D.recipes[+rec.dataset.recipe].mix); clampMix(); renderAll(); }
     });
-    window.addEventListener('resize', () => { renderChart(); renderSim(); drawSurface(); });
-    $('#ord-surf').addEventListener('wheel', e => { e.preventDefault(); S.zoom = C.clamp(S.zoom * (e.deltaY < 0 ? 1.12 : 1 / 1.12), 0.5, 3); drawSurface(); updateZoomLabel(); }, { passive: false });
-    app.querySelectorAll('details.ord-panel').forEach(panel => panel.addEventListener('toggle', () => { if (panel.open && panel.id === 'ord-surface-panel') { drawSurface(); renderPin(); } }));
+    window.addEventListener('resize', () => { renderChart(); renderSim(); });
     $('#craft-n').oninput = e => { S.craft.n = Math.max(1, Math.min(9999, parseInt(e.target.value, 10) || 1)); renderCraft(true); };
     $('#craft-what').onchange = e => { S.craft.what = e.target.value; renderCraft(true); };
   }
@@ -241,7 +221,7 @@
 
   function renderAll() {
     $('#ord-casing').value = S.casing;
-    renderMix(); renderStats(); renderReagentCatalog(); renderOutcome(); renderSurface(); renderRecipes(); renderGoalForm(); renderGoalResult(); renderCraft();
+    renderMix(); renderStats(); renderReagentCatalog(); renderOutcome(); renderColorPicker($('#ord-color-target')?.value || '#ff356f'); renderRecipes(); renderGoalForm(); renderGoalResult(); renderCraft();
   }
 
   // ─────────── сборщик ───────────
@@ -366,7 +346,7 @@
 
   function renderStatsOnly() {
     renderVol(); syncRows();
-    renderStats(); renderReagentCatalog(); renderOutcome(); renderSurface(); renderRecipes(); renderCraft();
+    renderStats(); renderReagentCatalog(); renderOutcome(); renderColorPicker($('#ord-color-target')?.value || '#ff356f'); renderRecipes(); renderCraft();
   }
 
   function cell(label, value, extra) {
@@ -425,107 +405,56 @@
     g.strokeStyle = '#7bd6df'; g.lineWidth = 1; g.beginPath(); g.moveTo(X(S.dist), 8); g.lineTo(X(S.dist), h - 22); g.stroke();
   }
 
-  // ─────────── поверхность смесей ───────────
-  const N = 34;
-  function surfaceGrid() {
-    const V = casing().vol, fixed = S.mode === 'fixed' ? Math.min(S.fixed, V) : 0, lim = V - fixed;
-    const val = (a, b) => {
-      const c = S.mode === 'fixed' ? fixed : V - a - b, mix = {};
-      for (const [id, q] of [[S.sx, a], [S.sy, b], [S.sz, c]]) mix[id] = (mix[id] || 0) + q;
-      const st = stats(mix); return { a, b, c, st, h: C.METRICS[S.hm].get(st), col: C.METRICS[S.cm].get(st) };
-    };
-    const grid = [];
-    for (let i = 0; i <= N; i++) { grid[i] = []; for (let j = 0; i + j <= N; j++) grid[i][j] = val(i / N * lim, j / N * lim); }
-    return { grid, lim, fixed };
+  // ─────────── подбор цвета огня ───────────
+  const COLOR_BASE = 'ArnoldPalmer';
+  const colorAgents = () => Object.keys(D.reagents).filter(id => {
+    const r = D.reagents[id]; return id !== COLOR_BASE && /^#[0-9a-f]{6}$/i.test(r.color || '') && Number(r.colorWeight) > 0;
+  });
+  const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const hexColor = v => '#' + v.map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('').toUpperCase();
+  function projectSimplex(values) {
+    const sorted = values.slice().sort((a, b) => b - a); let sum = 0, theta = 0;
+    for (let i = 0; i < sorted.length; i++) { sum += sorted[i]; const t = (sum - 1) / (i + 1); if (i === sorted.length - 1 || sorted[i + 1] <= t) { theta = t; break; } }
+    return values.map(v => Math.max(0, v - theta));
   }
-
-  let SURF = null;
-  function renderSurface() {
-    $('#sfixed-wrap').hidden = S.mode !== 'fixed'; $('#sfixed-v').textContent = fmt(S.fixed, 0);
-    SURF = surfaceGrid(); drawSurface(); renderPin(); updateZoomLabel();
-  }
-
-  function updateZoomLabel() { const el = $('#ord-zoom-value'); if (el) el.textContent = Math.round(S.zoom * 100) + '%'; }
-
-  function shade(t) { const a = [18, 49, 58], b = [92, 255, 157]; return 'rgb(' + a.map((x, k) => Math.round(x + (b[k] - x) * t)).join(',') + ')'; }
-
-  function drawSurface() {
-    const cv = $('#ord-surf'); if (!cv || !SURF) return;
-    const w = cv.width = cv.clientWidth || 700, h = cv.height = 380, g = cv.getContext('2d'); g.clearRect(0, 0, w, h);
-    const { grid } = SURF; let hmin = Infinity, hmax = -Infinity, cmin = Infinity, cmax = -Infinity;
-    for (const row of grid) for (const p of row) { hmin = Math.min(hmin, p.h); hmax = Math.max(hmax, p.h); cmin = Math.min(cmin, p.col); cmax = Math.max(cmax, p.col); }
-    const nz = (v, lo, hi) => hi > lo ? (v - lo) / (hi - lo) : 0;
-    const tris = [];
-    for (let i = 0; i < N; i++) for (let j = 0; i + j < N; j++) {
-      tris.push([grid[i][j], grid[i + 1][j], grid[i][j + 1]]);
-      if (i + j + 2 <= N) tris.push([grid[i + 1][j], grid[i + 1][j + 1], grid[i][j + 1]]);
+  function solveColor(target) {
+    const ids = colorAgents(), colors = ids.map(id => rgb(D.reagents[id].color)), n = ids.length;
+    if (!n) return null;
+    let weights = Array(n).fill(1 / n);
+    // Projected gradient descent over the convex mixture of reagent colors.
+    let lipschitz = 0; for (const c of colors) lipschitz += c.reduce((a, x) => a + x * x, 0);
+    const step = 1 / Math.max(1, lipschitz);
+    for (let iter = 0; iter < 1800; iter++) {
+      const current = [0, 1, 2].map(k => weights.reduce((a, w, i) => a + w * colors[i][k], 0));
+      const grad = weights.map((w, i) => 2 * colors[i].reduce((a, x, k) => a + x * (current[k] - target[k]), 0));
+      const next = projectSimplex(weights.map((w, i) => w - step * grad[i]));
+      const delta = Math.max(...next.map((v, i) => Math.abs(v - weights[i]))); weights = next; if (delta < 1e-9) break;
     }
-    SURF.tris = [];
-    const lim = SURF.lim || 1, cy = Math.cos(S.yaw), sy = Math.sin(S.yaw), cp = Math.cos(S.pitch), sp = Math.sin(S.pitch);
-    const scale = Math.min(w, h * 1.5) * 0.36 * S.zoom;
-    const proj = p => {
-      const x = p.a / lim * 2 - 1, z = p.b / lim * 2 - 1, y = S.view === '3d' ? nz(p.h, hmin, hmax) * 1.3 : 0;
-      const x1 = x * cy - z * sy, z1 = x * sy + z * cy, y1 = y * cp - z1 * sp, z2 = y * sp + z1 * cp;
-      return { x: w / 2 + x1 * scale, y: h * 0.62 - y1 * scale, d: z2 };
-    };
-    if (S.view === '2d') {
-      const side = Math.min(w - 20, h - 20) * S.zoom, ox = (w - side) / 2, oy = (h - side) / 2, cell = side / N;
-      for (let i = 0; i <= N; i++) for (let j = 0; i + j <= N; j++) {
-        const p = grid[i][j]; g.fillStyle = shade(nz(p.col, cmin, cmax)); g.fillRect(ox + i * cell, oy + (N - j) * cell - cell, cell + .5, cell + .5);
-        SURF.tris.push({ rect: [ox + i * cell, oy + (N - j) * cell - cell, cell, cell], p });
-      }
-    } else {
-      const proj3 = tris.map(t => ({ t, q: t.map(proj) })).sort((u, v) => (v.q[0].d + v.q[1].d + v.q[2].d) - (u.q[0].d + u.q[1].d + u.q[2].d));
-      for (const { t, q } of proj3) {
-        const cavg = (t[0].col + t[1].col + t[2].col) / 3; g.fillStyle = shade(nz(cavg, cmin, cmax)); g.strokeStyle = 'rgba(0,0,0,.25)';
-        g.beginPath(); g.moveTo(q[0].x, q[0].y); g.lineTo(q[1].x, q[1].y); g.lineTo(q[2].x, q[2].y); g.closePath(); g.fill(); g.stroke();
-      }
-      SURF.tris = proj3.reverse().map(({ t, q }) => ({ q, p: t[0] }));
-    }
-    g.fillStyle = '#9fc4c4'; g.font = '11px monospace';
-    g.fillText(`высота: ${C.METRICS[S.hm].label} ${fmt(hmin, 1)}…${fmt(hmax, 1)}`, 10, h - 24);
-    g.fillText(`цвет: ${C.METRICS[S.cm].label} ${fmt(cmin, 1)}…${fmt(cmax, 1)}`, 10, h - 10);
-    g.fillText(`масштаб ${Math.round(S.zoom * 100)}% · ${S.view === '3d' ? 'вращение: перетаскивание' : 'карта 2D'}`, 10, 14);
-    const lab = (id, p) => { const q = proj(p); g.fillText(name(id), q.x - 20, q.y + 14); };
-    if (S.view === '3d') { lab(S.sx, grid[N][0]); lab(S.sy, grid[0][N]); lab(S.sz, grid[0][0]); }
-    if (S.pin && S.view === '3d') { const q = proj(S.pin.at); g.fillStyle = '#fff'; g.beginPath(); g.arc(q.x, q.y, 4, 0, 7); g.fill(); }
+    // В игровом расчёте вес цвета использует max(количество, 1). Масштабируем
+    // партию так, чтобы каждый задействованный краситель имел хотя бы 1 ед.
+    const raw = weights.map((w, i) => w / Math.max(0.001, Number(D.reagents[ids[i]].colorWeight) || 1));
+    const positive = raw.filter(v => v > 1e-7), total = raw.reduce((a, b) => a + b, 0) || 1;
+    const scale = Math.max(100 / total, 1 / Math.max(1e-7, Math.min(...positive)));
+    const mix = {}; ids.forEach((id, i) => { const q = raw[i] * scale; if (q >= 0.99) mix[id] = q; });
+    const effective = ids.map((id, i) => (mix[id] || 0) * Number(D.reagents[id].colorWeight));
+    const effectiveTotal = effective.reduce((a, b) => a + b, 0) || 1;
+    const actual = [0, 1, 2].map(k => effective.reduce((a, w, i) => a + w * colors[i][k], 0) / effectiveTotal);
+    const error = Math.sqrt(actual.reduce((a, x, k) => a + (x - target[k]) ** 2, 0));
+    const dyeTotal = Object.values(mix).reduce((a, b) => a + b, 0);
+    return { mix, actual: hexColor(actual), error, baseAmount: dyeTotal * 10, dyeTotal, ids };
   }
-
-  function inTri(p, a, b, c) {
-    const d = (p1, p2, p3) => (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y);
-    const d1 = d(p, a, b), d2 = d(p, b, c), d3 = d(p, c, a);
-    return !((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0));
-  }
-
-  function bindSurfaceMouse() {
-    const cv = $('#ord-surf'); let drag = null, moved = false;
-    cv.onmousedown = e => { drag = { x: e.clientX, y: e.clientY, yaw: S.yaw, pitch: S.pitch }; moved = false; };
-    window.addEventListener('mouseup', () => { drag = null; });
-    window.addEventListener('mousemove', e => {
-      if (!drag || S.view !== '3d') return;
-      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true;
-      S.yaw = drag.yaw + (e.clientX - drag.x) * 0.01; S.pitch = C.clamp(drag.pitch + (e.clientY - drag.y) * 0.01, 0.1, 1.5); drawSurface();
-    });
-    cv.onclick = e => {
-      if (moved || !SURF || !SURF.tris) return;
-      const r = cv.getBoundingClientRect(), pt = { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height };
-      let hit = null;
-      for (const it of SURF.tris) {
-        if (it.rect ? (pt.x >= it.rect[0] && pt.x <= it.rect[0] + it.rect[2] && pt.y >= it.rect[1] && pt.y <= it.rect[1] + it.rect[3]) : inTri(pt, it.q[0], it.q[1], it.q[2])) { hit = it.p; break; }
-      }
-      if (hit) { S.pin = { at: hit, mix: pinMix(hit) }; drawSurface(); renderPin(); }
-    };
-  }
-
-  function pinMix(p) { const m = {}; for (const [id, q] of [[S.sx, p.a], [S.sy, p.b], [S.sz, p.c]]) m[id] = (m[id] || 0) + q; return m; }
-
-  function renderPin() {
-    const box = $('#ord-pin');
-    if (!S.pin) { box.innerHTML = '<p class="muted">Кликните по поверхности, чтобы разобрать смесь.</p>'; return; }
-    const st = stats(S.pin.mix), mixTxt = Object.keys(S.pin.mix).filter(k => S.pin.mix[k] > 0.05).map(k => `${fmt(S.pin.mix[k], 0)} ${name(k)}`).join(' + ');
-    box.innerHTML = `<div class="ord-pinhead"><b>${esc(mixTxt)}</b> <button type="button" class="button button-outline button-small" id="ord-load">Загрузить смесь</button></div>`
-      + Object.keys(C.METRICS).map(k => cell(C.METRICS[k].label, fmt(C.METRICS[k].get(st), 1))).join('');
-    $('#ord-load').onclick = () => { S.mix = Object.fromEntries(Object.entries(S.pin.mix).map(([k, v]) => [k, Math.round(v)]).filter(([, v]) => v > 0)); clampMix(); renderAll(); };
+  function renderColorPicker(hex) {
+    const targetEl = $('#ord-color-target'); if (!targetEl) return;
+    const safe = /^#[0-9a-f]{6}$/i.test(hex) ? hex : '#ff356f', target = rgb(safe), result = solveColor(target);
+    $('#ord-color-preview').style.background = safe; $('#ord-color-hex').textContent = safe.toUpperCase();
+    if (!result) { $('#ord-color-result').innerHTML = '<p class="muted">В данных форка нет реагентов с заданным весом цвета.</p>'; return; }
+    const rows = Object.entries(result.mix).sort((a, b) => b[1] - a[1]);
+    const delta = result.error.toFixed(1).replace('.', ',');
+    $('#ord-color-result').innerHTML = `<div class="ord-color-swatches"><div><i style="background:${safe}"></i><span>Цель</span><b>${safe.toUpperCase()}</b></div><div><i style="background:${result.actual}"></i><span>Расчёт</span><b>${result.actual}</b></div></div>`
+      + `<p class="muted">Отклонение RGB: ${delta} из 441,7. Основа рассчитана как десятикратный объём красителей; учтён минимальный вес цвета реагента в игре.</p>`
+      + `<div class="ord-color-recipe"><h3>Состав красителя</h3><div class="ord-color-row"><span>${esc(name(COLOR_BASE))} — бесцветная основа</span><b>${fmt(result.baseAmount, 2)} ед.</b></div>`
+      + rows.map(([id, amount]) => `<div class="ord-color-row"><span>${reagentCard(id)}</span><b>${fmt(amount, 2)} ед.</b></div>`).join('')
+      + `<p class="muted">Итого: ${fmt(result.baseAmount + result.dyeTotal, 2)} ед. Можно приготовить партию и отлить нужное количество для покраски.</p></div>`;
   }
 
   // ─────────── готовые рецепты ───────────
@@ -874,7 +803,7 @@
     if (!item) return;
     if (item.casingId) S.casing = item.casingId;
     S.mix = Object.assign({}, item.best ? item.best.mix : item.mix);
-    S.pin = null; clampMix(); $('#sfixed').max = casing().vol; renderAll();
+    clampMix(); renderAll();
     const b = $('#ord-builder'); if (b && b.scrollIntoView) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 

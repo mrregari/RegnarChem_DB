@@ -4,6 +4,6 @@
     @include('components.ordnance.panels.builder')
     @include('components.ordnance.panels.outcome')
     @include('components.ordnance.panels.craft')
-    @include('components.ordnance.panels.surface')
+    @include('components.ordnance.panels.color')
     @include('components.ordnance.panels.fork-recipes')
 </div>
