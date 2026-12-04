@@ -199,6 +199,48 @@ def compare_reaction(vanilla_rxn: dict, fork_rxn: dict) -> list[str]:
     return diffs
 
 
+def _reagent_behavior_signature(reagent: dict) -> str:
+    """Stable signature of YAML fields that can change reagent behaviour."""
+    behavior_keys = (
+        "metabolisms", "reactiveEffects", "tileReactions", "plantMetabolism",
+        "boilingPoint", "meltingPoint", "overdose", "criticalOverdose",
+    )
+    payload = {key: reagent.get(key) for key in behavior_keys if key in reagent}
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def build_fork_reagent_diffs(
+    baseline_reagents: dict, override_reagents: dict,
+    baseline_reactions: dict, override_reactions: dict,
+    modified_reaction_ids: set | None = None,
+) -> dict[str, list[str]]:
+    """Return reagent IDs whose YAML behaviour or producing recipes changed.
+
+    Only prototypes actually present in fetched override files are compared;
+    missing files therefore cannot create false positive differences.
+    """
+    result = {}
+    modified_reaction_ids = modified_reaction_ids or set()
+
+    for reagent_id, fork_reagent in override_reagents.items():
+        vanilla_reagent = baseline_reagents.get(reagent_id)
+        if vanilla_reagent is None:
+            continue
+        if _reagent_behavior_signature(vanilla_reagent) != _reagent_behavior_signature(fork_reagent):
+            result.setdefault(reagent_id, []).append("Reagent effects or behaviour changed")
+
+    # A changed reaction affects every reagent it produces, even when the
+    # reagent prototype itself is byte-for-byte identical.
+    for reaction_id in modified_reaction_ids:
+        reaction = override_reactions.get(reaction_id) or baseline_reactions.get(reaction_id)
+        if not reaction:
+            continue
+        for reagent_id in reaction.get("products", {}):
+            result.setdefault(reagent_id, []).append("Production recipe changed")
+
+    return result
+
+
 def diff_fork_reactions(
     vanilla_rxns: dict, fork_vanilla_rxns: dict,
     manual_blocked: set, manual_modified: dict,
@@ -2504,6 +2546,7 @@ def export_json(reagents: dict, reactions: dict, locale: dict,
                 fork_diffs: dict | None = None,
                 reagent_plants: dict | None = None,
                 fork_reagent_blocks: dict | None = None,
+                fork_reagent_diffs: dict | None = None,
                 plants: dict | None = None,
                 item_sources: dict | None = None,
                 shadowed_by_fork: dict | None = None,
@@ -2722,8 +2765,18 @@ def export_json(reagents: dict, reactions: dict, locale: dict,
         if fork_reagent_blocks:
             r_status = {fid: "blocked" for fid, bset in fork_reagent_blocks.items()
                         if rid in bset}
-            if r_status:
-                reagent_obj["forkStatus"] = r_status
+        else:
+            r_status = {}
+        r_notes = {}
+        for fid, changed in (fork_reagent_diffs or {}).items():
+            if rid in changed:
+                # A blocked reagent remains blocked; do not overwrite its status.
+                r_status.setdefault(fid, "modified")
+                r_notes[fid] = changed[rid]
+        if r_status:
+            reagent_obj["forkStatus"] = r_status
+        if r_notes:
+            reagent_obj["forkNotes"] = r_notes
 
         # Botany tab: structured plantMetabolism chips (only when present)
         plant_effects = summarize_plant_effects(reagent)
@@ -3306,6 +3359,45 @@ def main():
         print(f"  {FORK_REGISTRY[fork_id]['name']} vs parent {parent_id}: "
               f"{len(blocked_p)} blocked, {len(modified_p)} modified")
 
+    # Phase 4d.5: Reagent-level behaviour and recipe diffs.
+    # Compare vanilla-path overrides against vanilla and derivative parent-path
+    # overrides against their parent. This is intentionally conservative: only
+    # fetched override prototypes are compared, and new fork-only reagents are
+    # not mislabeled as modified vanilla reagents.
+    fork_reagent_diffs = {}
+    for fork_id, fconf in FORK_REGISTRY.items():
+        if fork_id == "vanilla":
+            continue
+        changed = {}
+
+        vanilla_r_files = fork_vanilla_reagent_overrides.get(fork_id, {})
+        if vanilla_r_files:
+            override_reagents, _ = parse_all_prototypes(vanilla_r_files, loader)
+            _, override_reactions = parse_all_prototypes(
+                fork_vanilla_overrides.get(fork_id, {}), loader)
+            _, modified = fork_diffs.get(fork_id, (set(), {}))
+            changed.update(build_fork_reagent_diffs(
+                parsed["vanilla"]["reagents"], override_reagents,
+                parsed["vanilla"]["reactions"], override_reactions, set(modified)))
+
+        parent_id = fconf.get("parent_fork")
+        parent_r_files = fork_parent_reagent_overrides.get(fork_id, {})
+        if parent_id and parent_r_files:
+            parent_reagents = parsed.get(parent_id, {}).get("reagents", {})
+            parent_reactions = parsed.get(parent_id, {}).get("reactions", {})
+            override_reagents, _ = parse_all_prototypes(parent_r_files, loader)
+            parent_rxn_files = fork_parent_overrides.get(fork_id, {})
+            _, override_reactions = parse_all_prototypes(parent_rxn_files, loader)
+            changed_parent = build_fork_reagent_diffs(
+                parent_reagents, override_reagents, parent_reactions,
+                override_reactions, set())
+            for reagent_id, reasons in changed_parent.items():
+                changed.setdefault(reagent_id, []).extend(reasons)
+
+        if changed:
+            fork_reagent_diffs[fork_id] = changed
+            print(f"  {fconf['name']}: {len(changed)} reagent(s) differ from source layer")
+
     # Phase 4d: Reagent-level blocking. Reactions have had a blocked channel
     # since 3.0; reagents get one now because RuCM is the first fork that
     # REMOVES a parent reagent (RMCUltrazine) rather than only adding. A
@@ -3414,7 +3506,8 @@ def main():
     export_json(
         all_reagents, all_reactions, locale, reaction_lookup, base_set,
         all_sources, fork_diffs, reagent_plants=reagent_plants,
-        fork_reagent_blocks=fork_reagent_blocks, plants=plants,
+        fork_reagent_blocks=fork_reagent_blocks,
+        fork_reagent_diffs=fork_reagent_diffs, plants=plants,
         item_sources=item_sources, shadowed_by_fork=shadowed_by_fork,
         locale_ru=locale_ru, plant_mutations=plant_mutations,
     )
