@@ -72,7 +72,7 @@ class SyncChemistry extends Command
                         'fork_status' => is_array($reagent['forkStatus'] ?? null) ? $reagent['forkStatus'] : null,
                         'also_in' => is_array($reagent['alsoIn'] ?? null) ? array_values($reagent['alsoIn']) : null,
                         'recipe_data' => is_array($reagent['recipe'] ?? null) ? $reagent['recipe'] : null,
-                        'extra_data' => array_diff_key($reagent, array_flip(['id', 'name', 'nameRu', 'desc', 'descRu', 'category', 'source', 'color', 'recipe', 'effects', 'forkStatus', 'alsoIn'])),
+                        'extra_data' => array_diff_key($reagent, array_flip(['id', 'desc', 'descRu', 'category', 'source', 'color', 'recipe', 'effects', 'forkStatus', 'alsoIn'])),
                         'user_id' => $author->id, 'status' => 'published',
                     ]);
                     $ids[$upstreamId] = $model->id;

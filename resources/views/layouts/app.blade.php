@@ -8,18 +8,6 @@
     <link rel="icon" href="{{ asset('favicon.ico') }}">
 </head>
 <body>
-    @php
-    $sourceContext = request()->routeIs(
-        'loadouts.*',
-        'equipment-items.*',
-        'tools.maps',
-        'tools.ordnance'
-    ) ? 'equipment' : 'chemistry';
-
-    $sourceContextLabel = $sourceContext === 'equipment'
-        ? 'предметы и снаряжение'
-        : 'химикаты и реакции';
-    @endphp
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
             <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠</span> <span class="brand-light">Regnar Co.</span></a>
@@ -58,14 +46,14 @@
         @if($errors->any()) <div class="notice notice-error" role="alert">{{ $errors->first() }}</div> @endif
         <div class="app-layout">
             <section class="page-content">@yield('content')</section>
-            @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'tools.mixture', 'loadouts.index', 'loadouts.show', 'equipment-items.index', ], true))
+            @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'tools.mixture', 'tools.trees', 'tools.botany', 'tools.medbay', 'loadouts.index', 'loadouts.show', 'loadouts.create', 'equipment-items.index', ], true))
                 <aside class="source-sidebar" aria-label="Выбор игрового форка">
                     <div class="sidebar-kicker">SOURCE CONTROL // 01</div>
                     <h2>Игровой форк</h2>
                     <p class="sidebar-copy">
                         Фильтр отдельно для раздела: {{ $sourceContextLabel }}.
                     </p>
-                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}">
+                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}"><input type="hidden" name="return_route" value="{{ request()->route()?->getName() }}">
                         <label for="source-select">Текущий источник</label>
                         <select id="source-select" name="source" onchange="this.form.submit()">
                             <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>
@@ -79,8 +67,8 @@
                         <span class="fork-indicator"></span>
                         <strong>{{ $selectedSourceLabel ?? 'Все игровые форки' }}</strong>
                         @if($selectedSource)
-                            <span>{{ number_format($sources->firstWhere('key', $selectedSource)['count'] ?? 0) }} записей</span>
-                            <span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} {{ $sourceContext === 'equipment' ? 'предметов' : 'реакций' }}</span>
+                            <span>{{ number_format($sources->firstWhere('key', $selectedSource)['count'] ?? 0) }} собственных записей</span>
+                            @if($context === 'chemistry')<span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} реакций</span>@endif
                         @else
                             <span>Объединённая база</span>
                             <span>Общий поиск по источникам</span>

@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Support\ForkContext;
-use App\Support\ReagentClassifier;
 use App\Models\Category;
+use App\Models\Reaction;
 use App\Models\Reagent;
-use Illuminate\Http\RedirectResponse;
+use App\Support\ForkContext;
+use App\Support\ReagentCatalog;
+use App\Support\ReagentClassifier;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -17,53 +18,91 @@ class ReagentController extends Controller
     public function index(Request $request): View
     {
         $purposes = ReagentClassifier::labels();
+        $effectLabels = ReagentCatalog::effectLabels();
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'integer', 'exists:categories,id'],
             'purpose' => ['nullable', 'string', Rule::in(array_keys($purposes))],
+            'effect' => ['nullable', 'string', Rule::in(array_keys($effectLabels))],
             'source' => ['nullable', 'string', 'max:255'],
             'unique_only' => ['nullable', 'boolean'],
             'show_empty' => ['nullable', 'boolean'],
-            'sort' => ['nullable', 'in:name,effects,category'],
+            'sort' => ['nullable', 'in:priority,name,effects,category'],
             'direction' => ['nullable', 'in:asc,desc'],
         ]);
 
         $selectedSource = ForkContext::selected($request);
+        $reactionQuery = Reaction::query()->where('status', 'published');
+        $visibleIds = $selectedSource
+            ? array_fill_keys((clone $reactionQuery)->visibleInFork($selectedSource)->pluck('id')->all(), true)
+            : null;
+        $reactionIndex = ReagentCatalog::reactionIndex(
+            $reactionQuery->get(['id', 'status', 'result_reagent_id', 'ingredients', 'extra_data', 'fork_status']),
+            $visibleIds, $selectedSource
+        );
+        $sort = $filters['sort'] ?? 'priority';
+        $direction = $filters['direction'] ?? 'asc';
+        $purpose = $filters['purpose'] ?? null;
+        $effect = $filters['effect'] ?? null;
+        $showEmpty = (bool) ($filters['show_empty'] ?? false);
+        $uniqueOnly = (bool) ($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla';
+
+        $search = (string) ($filters['q'] ?? '');
         $reagentsQuery = Reagent::where('status', 'published')->with('category')
-            ->when($filters['q'] ?? null, function ($query, $search) {
-                $query->where(function ($query) use ($search) {
-                    $query->where('name', 'like', '%'.$search.'%')
-                        ->orWhere('description', 'like', '%'.$search.'%')
-                        ->orWhere('effects', 'like', '%'.$search.'%');
-                });
-            })
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
-            ->visibleInFork($selectedSource)
-            ->when(! ($filters['show_empty'] ?? false), fn ($query) => $query->useful())
-            ->when(($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla', function ($query) use ($selectedSource) {
-                // Показываем только записи, принадлежащие выбранному форку,
-                // а не унаследованные vanilla/родительские реагенты.
-                $query->where('source_fork', $selectedSource);
-            });
-        if ($purpose = $filters['purpose'] ?? null) {
-            // Apply classification only to records already allowed by the other filters.
-            // Eager-load categories in batches and do not rewrite imported data.
-            $ids = [];
-            (clone $reagentsQuery)->chunkById(250, function ($batch) use ($purpose, &$ids) {
-                foreach ($batch as $reagent) {
-                    if (array_key_exists($purpose, ReagentClassifier::classify($reagent))) {
-                        $ids[] = (int) $reagent->id;
+            ->visibleInFork($selectedSource);
+
+        // Scan only candidates admitted by publication, source and category filters.
+        // Bounded eager-loaded batches avoid one query per reagent. No writes or migrations.
+        $ids = [];
+        $ranks = [[], [], []];
+        (clone $reagentsQuery)->chunkById(250, function ($batch) use (
+            $reactionIndex, $selectedSource, $purpose, $effect, $showEmpty, $uniqueOnly, $sort, $search, &$ids, &$ranks
+        ) {
+            foreach ($batch as $reagent) {
+                if ($selectedSource && ($reagent->fork_status[$selectedSource] ?? null) === 'blocked') {
+                    continue;
+                }
+                if (! ReagentCatalog::matchesSearch($reagent, $search)) {
+                    continue;
+                }
+                $effects = ReagentCatalog::effects($reagent);
+                if (! $showEmpty && ! ReagentCatalog::useful($reagent, $reactionIndex, $effects)) {
+                    continue;
+                }
+                if ($uniqueOnly && ! ReagentCatalog::ownOrModified($reagent, $reactionIndex, $selectedSource)) {
+                    continue;
+                }
+                $purposes = ($purpose || $sort === 'priority') ? ReagentClassifier::classify($reagent) : [];
+                if (($purpose && ! isset($purposes[$purpose])) || ($effect && ! isset($effects[$effect]))) {
+                    continue;
+                }
+                $id = (int) $reagent->id;
+                $ids[] = $id;
+                if ($sort === 'priority') {
+                    $rank = ReagentCatalog::priority($reagent, $purposes, $effects);
+                    if ($rank < 3) {
+                        $ranks[$rank][] = $id;
                     }
                 }
-            });
-            $reagentsQuery->whereIntegerInRaw('id', $ids);
+            }
+        });
+        $reagentsQuery->whereIntegerInRaw('id', $ids);
+        if ($sort === 'priority') {
+            $cases = [];
+            foreach ($ranks as $rank => $rankIds) {
+                if ($rankIds !== []) {
+                    // IDs originate from the database and were cast to integers above.
+                    $cases[] = 'WHEN id IN ('.implode(',', $rankIds).') THEN '.$rank;
+                }
+            }
+            if ($cases !== []) {
+                $reagentsQuery->orderByRaw('CASE '.implode(' ', $cases).' ELSE 3 END');
+            }
         }
-
-        $sort = $filters['sort'] ?? 'name';
-        $direction = $filters['direction'] ?? 'asc';
         $reagents = $reagentsQuery
             ->when($selectedSource, fn ($query, $source) => $query->orderByRaw('CASE WHEN source_fork = ? THEN 0 WHEN source_fork = ? THEN 1 ELSE 2 END', [$source, 'vanilla']))
-            ->orderBy($sort === 'category' ? 'category_id' : $sort, $direction)
+            ->orderBy(match ($sort) { 'category' => 'category_id', 'effects' => 'effects', default => 'name' }, $direction)
             ->orderBy('id')->paginate(12)->withQueryString();
 
         $categories = Category::where('type', 'reagent')->orderBy('name')->get();
@@ -87,7 +126,7 @@ class ReagentController extends Controller
             ->where('status', 'published')->whereNotNull('source_fork')
             ->selectRaw('source_fork, COUNT(*) as total')
             ->groupBy('source_fork')->pluck('total', 'source_fork');
-        $reactionCounts = \App\Models\Reaction::query()
+        $reactionCounts = Reaction::query()
             ->where('status', 'published')->whereNotNull('source_fork')
             ->selectRaw('source_fork, COUNT(*) as total')
             ->groupBy('source_fork')->pluck('total', 'source_fork');
@@ -107,7 +146,7 @@ class ReagentController extends Controller
         })->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
         $selectedSourceLabel = $selectedSource ? ($sourceLabels[$selectedSource] ?? $selectedSource) : null;
 
-        return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel', 'purposes'));
+        return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel', 'purposes', 'effectLabels', 'reactionIndex'));
     }
 
     public function show(Reagent $reagent): View
@@ -115,6 +154,9 @@ class ReagentController extends Controller
         abort_unless($reagent->status === 'published' || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
 
         $source = ForkContext::selected(request());
+        if (ForkContext::context(request()) === 'botany' && $source) {
+            abort_if(($reagent->fork_status[$source] ?? null) === 'blocked', 404);
+        }
         $ordnancePanel = request()->boolean('ordnance_panel');
         if ($ordnancePanel && $reagent->status === 'published') {
             // Ordnance cards are tied to the SS14 dataset and may refer to a reagent
@@ -123,16 +165,25 @@ class ReagentController extends Controller
         } else {
             abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);
         }
-        $reagent->load(['category', 'user', 'comments.user', 'reactions' => fn ($query) => $query->where('status', 'published')->visibleInFork($source)->with('resultReagent')]);
-        $ingredientNames = Reagent::whereIn('id', $reagent->reactions->flatMap(fn ($reaction) => array_keys($reaction->ingredients ?? []))->unique())
+        $reagent->load(['category', 'user', 'comments.user', 'reactions' => fn ($query) => $query->where('status', 'published')->visibleInFork($source)]);
+        if ($source) {
+            $reagent->setRelation('reactions', $reagent->reactions->reject(fn ($reaction) => ($reaction->fork_status[$source] ?? null) === 'blocked')->values());
+        }
+        $ingredientNames = Reagent::where('status', 'published')->visibleInFork($source)
+            ->whereIn('id', $reagent->reactions->flatMap(fn ($reaction) => array_keys($reaction->ingredients ?? []))->unique())
             ->pluck('name', 'id');
-        $recipeIngredientNames = Reagent::query()->whereIn('upstream_id', array_keys($reagent->recipe_data['reactants'] ?? []))->pluck('name', 'upstream_id');
+        $recipeIngredientNames = Reagent::query()->where('status', 'published')->visibleInFork($source)
+            ->whereIn('upstream_id', array_keys($reagent->recipe_data['reactants'] ?? []))->pluck('name', 'upstream_id');
+        $reactionIndex = ReagentCatalog::reactionIndex(
+            $reagent->reactions()->where('status', 'published')->get(),
+            array_fill_keys($reagent->reactions->pluck('id')->all(), true), $source
+        );
 
         $selectedSource = $source;
         // Боковая панель каталога запрашивает только содержимое карточки, без layout.
         if (request()->boolean('panel')) {
-            return view('reagents.partials.detail', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource'));
+            return view('reagents.partials.detail', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex'));
         }
-        return view('reagents.show', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource'));
+        return view('reagents.show', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex'));
     }
 }

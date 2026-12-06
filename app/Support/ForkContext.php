@@ -11,7 +11,7 @@ final class ForkContext
     {
         $route = (string) ($request->route()?->getName() ?? '');
         if (str_starts_with($route, 'equipment-items.') || str_starts_with($route, 'loadouts.')) return 'equipment';
-        if ($route === 'tools.botany') return 'botany';
+        if ($route === 'tools.botany' || ($route === 'reagents.show' && $request->query('context') === 'botany')) return 'botany';
         return 'chemistry';
     }
 

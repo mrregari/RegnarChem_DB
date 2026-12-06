@@ -15,7 +15,7 @@ final class MixtureBuilderController extends Controller
     {
         $source = ForkContext::selected($request, 'chemistry');
         $reagents = Reagent::query()->where('status', 'published')->visibleInFork($source)
-            ->orderBy('name')->get(['id', 'name', 'upstream_id']);
+            ->with('category')->orderBy('name')->get(['id', 'name', 'upstream_id', 'category_id', 'source_fork', 'extra_data']);
 
         return view('tools.mixture-builder', compact('reagents'));
     }

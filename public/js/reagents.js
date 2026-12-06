@@ -83,6 +83,8 @@
             document.dispatchEvent(new Event('reagent:filters-updated'));
 
         } catch (error) {
+            if (currentRequest !== requestId) return;
+            document.dispatchEvent(new Event('reagent:filters-failed'));
             console.error('Ошибка обновления каталога:', error);
 
             if (status) {
@@ -108,30 +110,32 @@
     resetLink?.addEventListener('click', event => {
         event.preventDefault();
 
-        form.querySelector('[name="q"]').value = '';
-        form.querySelector('[name="category"]').value = '';
-        form.querySelector('[name="sort"]').value = 'name';
-        form.querySelector('[name="direction"]').value = 'asc';
-        form.querySelector('[name="show_empty"]').checked = false;
-        form.querySelector('[name="unique_only"]').checked = false;
+        syncFields(new URLSearchParams());
 
         form.requestSubmit();
     });
 
-    // Кнопки «Назад» и «Вперёд» браузера
-    window.addEventListener('popstate', () => {
-        const params = new URL(location.href).searchParams;
-
+    function syncFields(params) {
+        const defaults = { sort: 'priority', direction: 'asc' };
         for (const field of form.elements) {
             if (!field.name) continue;
-
             if (field.type === 'checkbox') {
-                field.checked = params.has(field.name);
+                field.checked = params.get(field.name) === '1';
             } else {
-                field.value = params.get(field.name) || '';
+                field.value = params.get(field.name) || defaults[field.name] || '';
             }
         }
+        // Clear generic native-select search inputs so hidden options do not
+        // remain filtered after navigation or a reset.
+        form.querySelectorAll('.select-search-input').forEach(input => {
+            input.value = '';
+            input.dispatchEvent(new Event('input'));
+        });
+    }
 
+    // Кнопки «Назад» и «Вперёд» браузера
+    window.addEventListener('popstate', () => {
+        syncFields(new URL(location.href).searchParams);
         filterCatalog(location.href, false);
     });
 })();

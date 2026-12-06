@@ -16,3 +16,7 @@
     border-color: var(--green, #a6e073);
 }
 .select-search-input::placeholder { color: var(--muted, #829da3); }
+
+/* A mixture row already supplies its own grid spacing. */
+.mixture-row .reagent-search-select { margin-bottom: 0; }
+.reagent-search-select [aria-invalid="true"] { border-color: var(--red, #ed7777); }

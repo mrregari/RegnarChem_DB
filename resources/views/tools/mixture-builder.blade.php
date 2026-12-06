@@ -11,13 +11,14 @@
     <p class="muted">Пропорции относительные: например, 180 : 180 : 40. Итоговые количества будут масштабированы под выбранный объём.</p>
     <div class="mixture-fields">
         <div class="mixture-row mixture-head"><span>РЕАГЕНТ</span><span>ПРОПОРЦИЯ</span><span></span></div>
-        <div id="mixture-components">
+        <div id="mixture-components"></div>
+        <template id="mixture-row-template">
             <div class="mixture-row" data-mixture-row>
-                <div class="mixture-reagent"><input type="search" class="mixture-search" placeholder="Поиск реагента…" aria-label="Поиск реагента"><select name="reagent_id" required><option value="">Выбери реагент</option>@foreach($reagents as $reagent)<option value="{{ $reagent->id }}">{{ $reagent->name }}</option>@endforeach</select></div>
+                <x-reagent-search-select name="reagent_id" label="Реагент" :reagents="$reagents"/>
                 <input type="number" name="ratio" min="0.0001" max="100000" step="any" value="1" required aria-label="Пропорция">
                 <button type="button" class="button button-outline button-small mixture-remove" aria-label="Удалить реагент" disabled>×</button>
             </div>
-        </div>
+        </template>
         <div class="mixture-actions"><button type="button" class="button button-outline" id="mixture-add">＋ Добавить реагент</button></div>
         <div class="mixture-volume"><label for="mixture-volume">ИТОГОВЫЙ ОБЪЁМ СМЕСИ</label><div><input id="mixture-volume" type="number" min="0.0001" max="100000" step="any" value="1000"><span>ед.</span></div></div>
         <button type="button" class="button" id="mixture-build">Построить цепочку синтеза</button>

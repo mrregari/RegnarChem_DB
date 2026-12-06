@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Support\ForkContext;
+use App\Support\CatalogSources;
+use App\Support\EquipmentCatalog;
+use App\Support\GameReactionGraph;
 
 use App\Models\Reaction;
 use App\Models\Reagent;
@@ -18,17 +21,24 @@ class ToolsController extends Controller
 
     public function botany(Request $request): View
     {
-        $q = trim((string) $request->query('q', ''));
-        $reagents = $this->baseReagents($request)->with('category')
-            ->where(function ($query) {
-                $query->whereHas('category', fn ($c) => $c->where('name', 'like', '%botany%'))
-                    ->orWhereJsonLength('extra_data->plantEffects', '>', 0)
-                    ->orWhere('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
-                    ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
-                    ->orWhere('description', 'like', '%растен%');
-            })
-            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")->orWhereRaw(\App\Support\Db::text('extra_data').' LIKE ?', ["%{$q}%"])))
-            ->orderBy('name')->paginate(24)->withQueryString();
+        $data = $request->validate(['q' => ['nullable', 'string', 'max:100']]);
+        $q = trim((string) ($data['q'] ?? ''));
+        $source = ForkContext::selected($request, 'botany');
+        $query = CatalogSources::botany(Reagent::query()->where('status', 'published')->visibleInFork($source)->with('category'));
+        if ($source) {
+            // The common visibility scope historically allowed blocked parent copies.
+            $query->where(fn ($w) => $w->whereNull('fork_status->'.$source)->orWhere('fork_status->'.$source, '!=', 'blocked'));
+        }
+        if ($q !== '') {
+            $pattern = EquipmentCatalog::pattern($q);
+            $query->where(function ($w) use ($pattern) {
+                $w->whereRaw("LOWER(name) LIKE LOWER(?) ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(effects) LIKE LOWER(?) ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(description) LIKE LOWER(?) ESCAPE '!'", [$pattern])
+                    ->orWhereRaw("LOWER(".\App\Support\Db::text('extra_data').") LIKE LOWER(?) ESCAPE '!'", [$pattern]);
+            });
+        }
+        $reagents = $query->orderBy('name')->orderBy('id')->paginate(24)->withQueryString();
         return view('tools.botany', compact('reagents', 'q'));
     }
 
@@ -48,31 +58,28 @@ class ToolsController extends Controller
 
     public function trees(Request $request): View
     {
-        $reagents = $this->baseReagents($request)->with('category')->orderBy('name')->get(['id','name','category_id','source_fork']);
-        $selectedId = $request->integer('reagent') ?: null;
-        $selected = $selectedId ? $reagents->firstWhere('id', $selectedId) : null;
-        $tree = [];
-        $visited = [];
-        if ($selected) $this->buildTree($selected, 0, $tree, $visited, $request, 5);
-        return view('tools.trees', compact('reagents', 'selected', 'tree'));
-    }
-
-    private function buildTree(Reagent $reagent, int $depth, array &$tree, array &$visited, Request $request, int $maxDepth): void
-    {
-        if ($depth > $maxDepth || isset($visited[$reagent->id])) return;
-        $visited[$reagent->id] = true;
-        $recipe = Reaction::where('status', 'published')->where('result_reagent_id', $reagent->id)->visibleInFork(ForkContext::selected($request))->first();
-        $row = ['name' => $reagent->name, 'depth' => $depth, 'ingredients' => []];
-        if ($recipe) {
-            $items = Reagent::whereIn('id', array_keys($recipe->ingredients ?? []))->get()->keyBy('id');
-            foreach ($recipe->ingredients ?? [] as $id => $amount) {
-                if ($items->has($id)) {
-                    $row['ingredients'][] = ['name' => $items[$id]->name, 'amount' => $amount];
-                    $this->buildTree($items[$id], $depth + 1, $tree, $visited, $request, $maxDepth);
-                }
-            }
-        }
-        $tree[] = $row;
+        $data = $request->validate([
+            'reagent' => ['nullable', 'integer', 'min:1'],
+            'recipe' => ['nullable', 'integer', 'min:1'],
+        ]);
+        $source = ForkContext::selected($request, 'chemistry');
+        $graph = GameReactionGraph::load($source);
+        $reagents = collect($graph->reagents())->values();
+        $selected = isset($data['reagent']) ? $graph->reagent((int) $data['reagent']) : null;
+        abort_if(isset($data['reagent']) && ! $selected, 404);
+        $recipeId = isset($data['recipe']) ? (int) $data['recipe'] : null;
+        $requestedRecipe = $selected && $recipeId ? $graph->recipe($recipeId, (int) $selected->id) : null;
+        // In the combined catalog, use one actual game source for the tree.
+        $treeSource = $source ?: ($requestedRecipe['source'] ?? $selected?->source_fork);
+        $treeGraph = $treeSource && $treeSource !== $source ? GameReactionGraph::load($treeSource) : $graph;
+        $alternatives = $selected ? $treeGraph->recipesFor((int) $selected->id) : [];
+        $chosen = $selected && $recipeId ? $treeGraph->recipe($recipeId, (int) $selected->id) : null;
+        $recipeUnavailable = $recipeId !== null && $chosen === null;
+        $chosen ??= $alternatives[0] ?? null;
+        $result = $selected ? $treeGraph->tree((int) $selected->id, $chosen['id'] ?? null) : ['rows' => [], 'truncated' => false];
+        $tree = $result['rows'];
+        $truncated = $result['truncated'];
+        return view('tools.trees', compact('reagents', 'selected', 'tree', 'truncated', 'alternatives', 'chosen', 'treeSource', 'recipeUnavailable'));
     }
 
     public function maps(): View

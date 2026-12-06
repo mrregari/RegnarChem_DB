@@ -2,7 +2,9 @@
     const root = document.getElementById('mixture-builder');
     if (!root) return;
     const list = document.getElementById('mixture-components');
-    const options = [...list.querySelector('select').options].slice(1).map(o => ({ value: o.value, text: o.text }));
+    const template = document.getElementById('mixture-row-template');
+    const add = document.getElementById('mixture-add');
+    if (!template || !add) return;
     const status = document.getElementById('mixture-status');
     const result = document.getElementById('mixture-result');
     const token = document.querySelector('meta[name="csrf-token"]')?.content;
@@ -10,30 +12,22 @@
     function updateRows() {
         const rows = [...list.querySelectorAll('[data-mixture-row]')];
         rows.forEach(row => row.querySelector('.mixture-remove').disabled = rows.length === 1);
+        add.disabled = rows.length >= 20;
     }
-    function bindRow(row) {
-        const search = row.querySelector('.mixture-search');
+    function addRow() {
+        if (list.querySelectorAll('[data-mixture-row]').length >= 20) return;
+        const row = template.content.firstElementChild.cloneNode(true);
+        // Unique native label/ID even if the Vite enhancement fails to load.
         const select = row.querySelector('select');
-        search.addEventListener('input', () => {
-            const query = search.value.trim().toLocaleLowerCase();
-            const current = select.value;
-            select.replaceChildren(new Option('Выбери реагент', ''));
-            options.filter(item => item.text.toLocaleLowerCase().includes(query) || item.value === current)
-                .forEach(item => select.add(new Option(item.text, item.value, false, item.value === current)));
-        });
+        select.id += '-' + (++rowSerial);
+        row.querySelector('label').htmlFor = select.id;
         row.querySelector('.mixture-remove').addEventListener('click', () => { row.remove(); updateRows(); });
-    }
-    bindRow(list.querySelector('[data-mixture-row]'));
-    document.getElementById('mixture-add').addEventListener('click', () => {
-        const row = list.querySelector('[data-mixture-row]').cloneNode(true);
-        row.querySelector('.mixture-search').value = '';
-        row.querySelector('select').value = '';
-        row.querySelector('select').replaceChildren(new Option('Выбери реагент', ''), ...options.map(item => new Option(item.text, item.value)));
-        row.querySelector('[name="ratio"]').value = '1';
         list.append(row);
-        bindRow(row);
         updateRows();
-    });
+    }
+    let rowSerial = 0;
+    addRow();
+    add.addEventListener('click', addRow);
 
     function esc(value) {
         return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' })[char]);

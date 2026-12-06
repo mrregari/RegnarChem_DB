@@ -7,12 +7,12 @@ that inheritance can be resolved incrementally and the UI can distinguish
 verified raw values from absent values.
 """
 from __future__ import annotations
-import argparse, json, os, re, sys, time, subprocess, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, json, os, re, sys, tempfile, time, subprocess, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import yaml
 
-ROOT = Path(os.environ.get('SS14_PROJECT_ROOT') or Path(__file__).resolve().parent)
+ROOT = Path(os.environ.get('SS14_PROJECT_ROOT') or Path(__file__).resolve().parents[2])
 CACHE = ROOT / 'cache' / 'equipment'
 OUT = ROOT / 'storage' / 'app' / 'equipment-items.json'
 
@@ -46,14 +46,33 @@ def get_json(url, cache_path=None, headers=None):
         cache_path.parent.mkdir(parents=True, exist_ok=True); cache_path.write_bytes(raw)
     return json.loads(raw.decode('utf-8'))
 
-def get_text(url, cache_path):
+def blob_sha(raw):
+    return hashlib.sha1(f'blob {len(raw)}\0'.encode('ascii') + raw).hexdigest()
+
+def get_text(url, cache_path, expected_sha):
     if cache_path.exists():
-        try: return cache_path.read_text(encoding='utf-8')
-        except Exception: pass
+        try:
+            raw = cache_path.read_bytes()
+            if blob_sha(raw) == expected_sha:
+                return raw.decode('utf-8')
+        except (OSError, UnicodeError):
+            pass
     req = urllib.request.Request(url, headers={'User-Agent':'SS14-Tactical-DB/1.0'})
-    with urllib.request.urlopen(req, timeout=45) as response: raw = response.read()
-    cache_path.parent.mkdir(parents=True, exist_ok=True); cache_path.write_bytes(raw)
-    return raw.decode('utf-8', errors='replace')
+    with urllib.request.urlopen(req, timeout=45) as response:
+        raw = response.read()
+    if blob_sha(raw) != expected_sha:
+        raise ValueError('YAML blob changed during scan; retry with a fresh tree')
+    text = raw.decode('utf-8')
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    # Atomic write: concurrent scans never see a partly-written YAML cache.
+    with tempfile.NamedTemporaryFile(dir=cache_path.parent, delete=False) as handle:
+        temp_path = Path(handle.name)
+        handle.write(raw)
+    try:
+        temp_path.replace(cache_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    return text
 
 def fork_registry():
     """Read the same PHP registry that the Laravel chemistry sync uses."""
@@ -177,19 +196,26 @@ def fetch_fork(fork_id, conf, max_files=0):
     repo = conf.get('repo'); branch = conf.get('branch') or 'master'; fork_name = conf.get('name') or fork_id
     if not repo: return [], {'fork':fork_id,'error':'missing repo'}
     safe = re.sub(r'[^a-zA-Z0-9_.-]+','_', fork_id)
-    tree_file = CACHE / f'{safe}-tree.json'
     tree_url = f'https://api.github.com/repos/{repo}/git/trees/{urllib.parse.quote(branch, safe="")}?recursive=1'
     try:
-        tree = get_json(tree_url, tree_file)
-        paths = sorted({row['path'] for row in tree.get('tree', []) if row.get('type') == 'blob' and relevant_path(row.get('path',''))})
+        # Refresh the tree every scan, cache YAML by the actual Git blob identity.
+        tree = get_json(tree_url)
+        if tree.get('truncated') is True or not isinstance(tree.get('tree'), list):
+            raise ValueError('GitHub returned an incomplete source tree')
+        blobs = {row['path']: row.get('sha') for row in tree['tree'] if row.get('type') == 'blob' and relevant_path(row.get('path',''))}
+        paths = sorted(blobs)
     except Exception as exc:
         return [], {'fork':fork_id,'error':f'tree: {exc}'}
+    truncated = bool(max_files and len(paths) > max_files)
     if max_files: paths = paths[:max_files]
     out, failures = [], 0
     def fetch_one(path):
-        local = CACHE / safe / (path.replace('/','__') + '.txt')
+        sha = blobs[path]
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+            raise ValueError('Missing Git blob identity')
+        local = CACHE / safe / f'{sha}.txt'
         url = f'https://raw.githubusercontent.com/{repo}/{branch}/{path}'
-        return path, get_text(url, local), url
+        return path, get_text(url, local, sha), url
     with ThreadPoolExecutor(max_workers=8) as pool:
         futures = {pool.submit(fetch_one,p):p for p in paths}
         done = 0
@@ -212,9 +238,10 @@ def fetch_fork(fork_id, conf, max_files=0):
             if done % 50 == 0: print(f'  {fork_name}: {done}/{len(paths)} files, {len(out)} item prototypes')
     # De-duplicate same prototype id within a fork, keep last definition in stable path order.
     by_id = {}
-    for row in out: by_id[row['prototype_id']] = row
+    for row in sorted(out, key=lambda row: row['source_file']):
+        by_id[row['prototype_id']] = row
     result = resolve_inheritance(list(by_id.values()))
-    return result, {'fork':fork_id,'name':fork_name,'files':len(paths),'items':len(result),'failed_files':failures,'truncated':bool(max_files and len(paths) >= max_files)}
+    return result, {'fork':fork_id,'name':fork_name,'files':len(paths),'items':len(result),'failed_files':failures,'truncated':truncated}
 
 def deep_merge(base, override):
     if not isinstance(base, dict) or not isinstance(override, dict): return override

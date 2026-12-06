@@ -3,39 +3,34 @@
 namespace App\Http\Controllers;
 
 use App\Support\ForkContext;
+use App\Support\CatalogSources;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class SourceController extends Controller
 {
     public function update(Request $request): RedirectResponse
     {
-        $context = $request->input('context', ForkContext::context($request));
-        if (! in_array($context, ['chemistry', 'equipment', 'botany'], true)) $context = ForkContext::context($request);
-        $table = $context === 'equipment' ? 'equipment_items' : 'reagents';
-        $availableQuery = DB::table($table)->whereNotNull('source_fork');
-        if ($context === 'botany') {
-            $availableQuery->where(function ($query) {
-                $query->where('effects', 'like', '%plant%')->orWhere('effects', 'like', '%weed%')
-                    ->orWhere('effects', 'like', '%mutation%')->orWhere('effects', 'like', '%potency%')
-                    ->orWhere('description', 'like', '%растен%')->orWhere('description', 'like', '%plant%')
-                    ->orWhereJsonLength('extra_data->plantEffects', '>', 0);
-            });
-        }
-        $available = $availableQuery->distinct()->pluck('source_fork')->all();
-        if ($context === 'chemistry') {
-            $reactionSources = DB::table('reactions')->whereNotNull('source_fork')->distinct()->pluck('source_fork')->all();
-            $available = array_values(array_unique(array_merge($available, $reactionSources)));
-        }
         $data = $request->validate([
-            'source' => ['nullable', 'string', 'max:255', Rule::in(array_merge(['all'], $available))],
             'context' => ['nullable', Rule::in(['chemistry', 'equipment', 'botany'])],
+            'source' => ['nullable', 'string', 'max:255'],
+            'return_route' => ['nullable', 'string', 'max:100'],
         ]);
+        $context = $data['context'] ?? ForkContext::context($request);
+        $available = CatalogSources::directory($context)->pluck('key')->all();
+        $request->validate(['source' => ['nullable', Rule::in(array_merge(['all'], $available))]]);
         $key = ForkContext::sessionKey($context);
         if (($data['source'] ?? 'all') === 'all') $request->session()->forget($key);
         else $request->session()->put($key, $data['source']);
-        return redirect()->to(url()->previous() ?: route('home'));
+        // A fork switch can invalidate a selected item or a page number. Redirect
+        // to an allowlisted route in the same domain instead of a stale URL.
+        $routes = match ($context) {
+            'equipment' => ['equipment-items.index', 'loadouts.index', 'loadouts.create'],
+            'botany' => ['tools.botany'],
+            default => ['reagents.index', 'home', 'reactions.index', 'tools.trees', 'tools.mixture', 'tools.medbay'],
+        };
+        $target = $data['return_route'] ?? null;
+        return redirect()->route(in_array($target, $routes, true) ? $target : $routes[0]);
     }
 }

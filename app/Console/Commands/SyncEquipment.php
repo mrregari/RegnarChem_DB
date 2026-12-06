@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\DataFreshness;
+use App\Support\EquipmentImportReport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\Process\Process;
@@ -10,7 +11,7 @@ use Throwable;
 
 class SyncEquipment extends Command
 {
-    protected $signature = 'equipment:sync {--file= : Import an existing equipment JSON file} {--fork=all : Fork id from config.py, or all} {--max-files-per-fork=0 : Optional testing limit for YAML files per fork}';
+    protected $signature = 'equipment:sync {--file= : Import an existing equipment JSON file} {--fork=all : Fork id from config.py, or all} {--max-files-per-fork=0 : Optional testing limit for YAML files per fork} {--allow-partial : Import explicitly incomplete data without marking it fresh}';
 
     protected $description = 'Extract armor, weapons, ammunition, grenades and other equipment prototypes from configured SS14 forks';
 
@@ -22,8 +23,10 @@ class SyncEquipment extends Command
             ini_set('memory_limit', '1024M');
         }
         $path = $this->option('file');
-        if (! $path) {
-            $path = storage_path('app/equipment-items.json');
+        $scanned = ! $path;
+        if ($scanned) {
+            // Never replace the last full export until a complete scan imports successfully.
+            $path = storage_path('app/equipment-scan-'.getmypid().'.json');
             $args = [DataFreshness::python(), DataFreshness::script('ss14_equipment_extractor.py'), '--output', $path, '--fork', (string) $this->option('fork')];
             $limit = (int) $this->option('max-files-per-fork');
             if ($limit > 0) array_push($args, '--max-files-per-fork', (string) $limit);
@@ -49,22 +52,29 @@ class SyncEquipment extends Command
             return self::FAILURE;
         }
 
+        $audit = EquipmentImportReport::inspect($data, array_keys(config('game_sources', [])));
+        foreach ($audit['issues'] as $issue) $this->warn($issue);
+        $partialRequested = $this->option('allow-partial') || $this->option('fork') !== 'all' || (int) $this->option('max-files-per-fork') > 0;
+        if ($audit['invalid'] || $audit['duplicates'] || (!$audit['complete'] && !$partialRequested)) {
+            $this->error('Equipment export is invalid or incomplete. Existing rows were not changed. Inspect: '.$path);
+            return self::FAILURE;
+        }
+
         $count = 0;
         try {
             DB::transaction(function () use ($data, &$count): void {
                 foreach (array_chunk($data['items'], 400) as $chunk) {
                     $rows = [];
                     foreach ($chunk as $item) {
-                        if (! is_array($item) || ! is_string($item['source_fork'] ?? null)
-                            || ! is_string($item['prototype_id'] ?? null) || ! is_string($item['name'] ?? null)) continue;
+                        // All identities were validated before the transaction.
                         $rows[] = [
-                            'source_fork' => substr($item['source_fork'], 0, 80),
+                            'source_fork' => $item['source_fork'],
                             'source_name' => $item['source_name'] ?? null,
-                            'prototype_id' => substr($item['prototype_id'], 0, 255),
-                            'name' => substr($item['name'], 0, 255),
+                            'prototype_id' => $item['prototype_id'],
+                            'name' => $item['name'],
                             'description' => $this->normalizeDescription($item['description'] ?? null),
-                            'category' => substr((string) ($item['category'] ?? 'equipment'), 0, 50),
-                            'prototype_type' => substr((string) ($item['prototype_type'] ?? 'entity'), 0, 50),
+                            'category' => $item['category'] ?? 'equipment',
+                            'prototype_type' => mb_substr((string) ($item['prototype_type'] ?? 'entity'), 0, 50),
                             'parent_ids' => json_encode($item['parent_ids'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                             'sprite_path' => $item['sprite_path'] ?? null,
                             'slots' => json_encode($item['slots'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
@@ -102,7 +112,15 @@ class SyncEquipment extends Command
                 }
             }
         }
-        DataFreshness::markSuccess('equipment', (int) filemtime($path));
+        if (!$audit['complete'] || $partialRequested) {
+            $this->warn('Partial import: the full equipment freshness timestamp and export were not changed.');
+            return self::SUCCESS;
+        }
+        if ($scanned && !rename($path, DataFreshness::dataFile('equipment'))) {
+            $this->error('Rows imported, but the complete export could not be promoted: '.$path);
+            return self::FAILURE;
+        }
+        DataFreshness::markSuccess('equipment', (int) filemtime($scanned ? DataFreshness::dataFile('equipment') : $path));
 
         return self::SUCCESS;
     }
