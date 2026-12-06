@@ -169,9 +169,14 @@ class ReagentController extends Controller
         if ($source) {
             $reagent->setRelation('reactions', $reagent->reactions->reject(fn ($reaction) => ($reaction->fork_status[$source] ?? null) === 'blocked')->values());
         }
-        $ingredientNames = Reagent::where('status', 'published')->visibleInFork($source)
-            ->whereIn('id', $reagent->reactions->flatMap(fn ($reaction) => array_keys($reaction->ingredients ?? []))->unique())
-            ->pluck('name', 'id');
+        $ingredientIds = $reagent->reactions->flatMap(fn ($reaction) => array_merge(
+            array_keys($reaction->ingredients ?? []), array_keys((array) data_get($reaction->extra_data, 'catalysts', []))
+        ))->unique();
+        $ingredients = Reagent::where('status', 'published')->visibleInFork($source)
+            ->whereIn('id', $ingredientIds)->get(['id', 'name', 'upstream_id']);
+        $ingredientNames = $ingredients->pluck('name', 'id');
+        $cardRecipes = \App\Support\SynthesisRecipes::forCard($reagent->reactions, (array) $reagent->recipe_data,
+            $reagent->upstream_id, $ingredients->pluck('upstream_id', 'id')->all(), $source);
         $recipeIngredientNames = Reagent::query()->where('status', 'published')->visibleInFork($source)
             ->whereIn('upstream_id', array_keys($reagent->recipe_data['reactants'] ?? []))->pluck('name', 'upstream_id');
         $reactionIndex = ReagentCatalog::reactionIndex(
@@ -180,10 +185,14 @@ class ReagentController extends Controller
         );
 
         $selectedSource = $source;
+        $treeSource = $source ?: $reagent->source_fork;
+        $synthesisTree = $reagent->status === 'published'
+            ? \App\Support\GameReactionGraph::load($treeSource)->tree((int) $reagent->id)
+            : ['rows' => [], 'truncated' => false];
         // Боковая панель каталога запрашивает только содержимое карточки, без layout.
         if (request()->boolean('panel')) {
-            return view('reagents.partials.detail', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex'));
+            return view('reagents.partials.detail', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex', 'cardRecipes', 'treeSource', 'synthesisTree'));
         }
-        return view('reagents.show', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex'));
+        return view('reagents.show', compact('reagent', 'ingredientNames', 'recipeIngredientNames', 'selectedSource', 'reactionIndex', 'cardRecipes', 'treeSource', 'synthesisTree'));
     }
 }

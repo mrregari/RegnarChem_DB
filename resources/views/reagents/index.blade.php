@@ -53,16 +53,11 @@
             <p class="muted">{{ implode(' · ', \App\Support\ReagentClassifier::classify($reagent)) }}</p>
             @php($fx = \App\Support\ReagentEffectPresenter::forReagent($reagent))
             @if(count($fx['summary']) > 0)
-                <div class="reagent-effect-list" aria-label="Эффекты">
-                    <span class="eyebrow">ЭФФЕКТЫ</span>
-                    @foreach(array_slice($fx['summary'], 0, 5) as $fxItem)
-                        <span class="effect-chip effect-{{ $fxItem['tone'] }} effect-k-{{ $fxItem['kind'] }}" title="{{ implode('; ', array_filter([$fxItem['text'], ...$fxItem['conditions'], $fxItem['chance']])) }}">{{ $fxItem['chip'] }}</span>
-                    @endforeach
-                    @if(count($fx['summary']) > 5)<span class="muted">ещё {{ count($fx['summary']) - 5 }} {{ count($fx['summary']) - 5 === 1 ? 'эффект' : 'эффектов' }} — в карточке</span>@endif
-                </div>
-            @elseif($reagent->extra_data['plantEffects'] ?? null)
-                <span class="eyebrow">БОТАНИКА // {{ Str::limit(collect($reagent->extra_data['plantEffects'])->map(fn ($v) => is_string($v) ? $v : ($v['text'] ?? $v['summary'] ?? $v['description'] ?? $v['effect'] ?? null))->filter()->implode(' · '), 180) }}</span>
-            @elseif($reagent->extra_data['effectTags'] ?? null)
+                @include('reagents.partials.effect-chips', ['chips' => $fx['summary']])
+            @endif
+            @if($reagent->extra_data['plantEffects'] ?? null)
+                @include('reagents.partials.effect-chips', ['chips' => \App\Support\ReagentEffectPresenter::plantEffects($reagent), 'heading' => 'ЭФФЕКТЫ НА РАСТЕНИЯ'])
+            @elseif(!$fx['summary'] && ($reagent->extra_data['effectTags'] ?? null))
                 <span class="eyebrow">ЭФФЕКТ // {{ implode(', ', array_filter($reagent->extra_data['effectTags'], 'is_string')) }}</span>
             @endif
             @if($reagent->extra_data['flavor'] ?? null)<p class="card-extra"><strong>Вкус / запах:</strong> {{ is_array($reagent->extra_data['flavor']) ? implode(', ', $reagent->extra_data['flavor']) : $reagent->extra_data['flavor'] }}</p>@endif @if($reagent->extra_data['obtainSources'] ?? null)<p class="card-extra"><strong>Где получить:</strong> {{ collect($reagent->extra_data['obtainSources'])->map(fn($v) => is_string($v) ? $v : ($v['name'] ?? $v['description'] ?? null))->filter()->implode(' · ') }}</p>@endif @if($reagent->extra_data['overdose'] ?? null)<p><strong>Передозировка:</strong> {{ is_scalar($reagent->extra_data['overdose']) ? $reagent->extra_data['overdose'] : json_encode($reagent->extra_data['overdose'], JSON_UNESCAPED_UNICODE) }}</p>@endif @if($reagent->extra_data['criticalOverdose'] ?? null)<p><strong>Критическая передозировка:</strong> {{ is_scalar($reagent->extra_data['criticalOverdose']) ? $reagent->extra_data['criticalOverdose'] : json_encode($reagent->extra_data['criticalOverdose'], JSON_UNESCAPED_UNICODE) }}</p>@endif

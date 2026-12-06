@@ -21,6 +21,8 @@
         </template>
         <div class="mixture-actions"><button type="button" class="button button-outline" id="mixture-add">＋ Добавить реагент</button></div>
         <div class="mixture-volume"><label for="mixture-volume">ИТОГОВЫЙ ОБЪЁМ СМЕСИ</label><div><input id="mixture-volume" type="number" min="0.0001" max="100000" step="any" value="1000"><span>ед.</span></div></div>
+        <div class="mixture-volume"><label for="mixture-dose-volume">ОБЪЁМ ОДНОЙ ИГРОВОЙ ДОЗЫ</label><div><input id="mixture-dose-volume" type="number" min="0.0001" max="100000" step="any" value="10"><span>ед.</span></div></div>
+        <p class="muted">Размер порции не меняет общий план производства.</p>
         <button type="button" class="button" id="mixture-build">Построить цепочку синтеза</button>
         <p class="muted" id="mixture-status" role="status" aria-live="polite"></p>
     </div>
@@ -29,6 +31,11 @@
     <div class="section-heading"><h2>ПЛАН ПРОИЗВОДСТВА</h2><span class="tag" id="mixture-total"></span></div>
     <div id="mixture-warnings"></div>
     <div class="panel"><h3>Целевой состав</h3><div id="mixture-targets" class="mixture-targets"></div></div>
+    <div class="panel"><h3>Состав и действие одной дозы</h3>
+        <p class="muted">Оценка игровой механики SS14: количество реагента ÷ скорость первичного метаболизма × действие за цикл. Не учитываются взаимодействия, состояние персонажа, условия и случайные эффекты. Группы показаны отдельно.</p>
+        <div id="mixture-dose-result" class="mixture-targets"></div>
+        <div id="mixture-dose-summary" class="mixture-base"></div>
+    </div>
     <div class="panel"><h3>Дерево реакций</h3><div id="mixture-tree" class="mixture-tree"></div></div>
     <div class="panel"><h3>Исходные реагенты</h3><p class="muted">Суммарные количества, которые нужно взять из раздатчиков. Ветки без найденного рецепта сюда не включены.</p><div id="mixture-base" class="mixture-base"></div></div>
     <div class="panel"><h3>Катализаторы</h3><p class="muted">Нужны для запуска соответствующих реакций, но не расходуются и не входят в объём готовой смеси.</p><div id="mixture-catalysts" class="mixture-base"></div></div>

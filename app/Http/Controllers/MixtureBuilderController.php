@@ -24,11 +24,13 @@ final class MixtureBuilderController extends Controller
     {
         $data = $request->validate([
             'total_volume' => ['required', 'numeric', 'gt:0', 'max:100000'],
+            'dose_volume' => ['sometimes', 'required', 'numeric', 'gte:0.0001', 'lte:total_volume'],
             'components' => ['required', 'array', 'min:1', 'max:20'],
             'components.*.reagent_id' => ['required', 'integer', 'distinct', 'exists:reagents,id'],
             'components.*.ratio' => ['required', 'numeric', 'gt:0', 'max:100000'],
         ]);
 
-        return response()->json($planner->plan($request, $data['components'], (float) $data['total_volume']));
+        return response()->json($planner->plan($request, $data['components'], (float) $data['total_volume'],
+            isset($data['dose_volume']) ? (float) $data['dose_volume'] : null));
     }
 }

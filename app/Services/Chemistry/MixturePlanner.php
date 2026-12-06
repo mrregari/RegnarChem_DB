@@ -20,13 +20,13 @@ final class MixturePlanner
     private int $nodes = 0;
     private array $processedCatalysts = [];
 
-    public function plan(Request $request, array $targets, float $totalVolume): array
+    public function plan(Request $request, array $targets, float $totalVolume, ?float $doseVolume = null): array
     {
         $source = ForkContext::selected($request, 'chemistry');
         $this->reagents = Reagent::query()
             ->where('status', 'published')
             ->visibleInFork($source)
-            ->get(['id', 'name', 'upstream_id', 'source_fork']);
+            ->get(['id', 'name', 'upstream_id', 'source_fork', 'effects', 'extra_data', 'fork_status']);
 
         $byId = $this->reagents->keyBy('id');
         $targetIds = collect($targets)->pluck('reagent_id')->map(fn ($id) => (int) $id)->unique();
@@ -88,6 +88,7 @@ final class MixturePlanner
         return [
             'source' => $source ?: 'all',
             'total_volume' => round($totalVolume, 4),
+            'dose' => MixtureDose::estimate($targets, $byId, $doseVolume ?? min(10.0, $totalVolume), $source),
             'components' => $components,
             'base_ingredients' => $base,
             'catalyst_requirements' => $catalystList,

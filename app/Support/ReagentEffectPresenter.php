@@ -472,10 +472,15 @@ class ReagentEffectPresenter
         $extra = is_array($reagent->extra_data) ? $reagent->extra_data : [];
         $out = [];
         foreach ((array) ($extra['plantEffects'] ?? []) as $e) {
+            if (is_string($e) && trim($e) !== '') {
+                $out[] = ['chip' => $e, 'tone' => 'neutral', 'kind' => 'plant', 'raw' => $e];
+                continue;
+            }
             if (! is_array($e)) continue;
             $kind = (string) ($e['kind'] ?? '');
             $label = self::PLANT[$kind] ?? (string) ($e['label'] ?? $kind);
-            $text = $label;
+            $text = $label !== '' ? $label : (string) ($e['text'] ?? $e['summary'] ?? $e['description'] ?? '');
+            if (trim($text) === '') continue;
             if (isset($e['amount']) && is_numeric($e['amount'])) {
                 $text .= ' '.self::signed((float) $e['amount']);
             }
