@@ -28,13 +28,13 @@
 </div>
 <form id="reagent-filter-form" class="toolbar" action="{{ route('reagents.index', [], false) }}" method="GET">
     <label>ПОИСК <input name="q" type="search" maxlength="100" value="{{ request('q') }}" placeholder="Название или описание..."></label>
-    <label>КАТЕГОРИЯ <select name="category"><option value="">Все категории</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(request('category') == $category->id)>{{ $category->name }}</option>@endforeach</select></label>
+    <label>КАТЕГОРИЯ <select name="category"><option value="">Все категории</option>@foreach($categories as $category)<option value="{{ $category->id }}" @selected(request('category') == $category->id)>{{ $category->name }}</option>@endforeach</select></label><label>НАЗНАЧЕНИЕ<select name="purpose"><option value="">Все назначения</option>@foreach($purposes as $key => $label)<option value="{{ $key }}" @selected(request('purpose') === $key)>{{ $label }}</option>@endforeach</select></label>
     <label>СОРТИРОВКА <select name="sort"><option value="name" @selected(request('sort', 'name') === 'name')>Название</option><option value="effects" @selected(request('sort') === 'effects')>Эффекты</option><option value="category" @selected(request('sort') === 'category')>Категория</option></select></label>
     <label>ПОРЯДОК <select name="direction"><option value="asc" @selected(request('direction', 'asc') === 'asc')>По возрастанию</option><option value="desc" @selected(request('direction') === 'desc')>По убыванию</option></select></label>
     <label class="reagent-unique-toggle"><input type="checkbox" name="show_empty" value="1" @checked(request()->boolean('show_empty'))> Показывать реагенты без описания и эффектов</label>
     <label class="reagent-unique-toggle"><input type="checkbox" name="unique_only" value="1" @checked(request()->boolean('unique_only'))> Только уникальные реагенты выбранного форка</label>
     <button class="button" type="submit">Найти →</button>
-    @if(request()->filled('q') || request()->filled('category') || request()->boolean('show_empty') || request()->boolean('unique_only') || request('sort', 'name') !== 'name' || request('direction', 'asc') !== 'asc')<a class="button button-outline" href="{{ route('reagents.index', [], false) }}">Сбросить фильтры</a>@endif
+    @if(request()->filled('q') || request()->filled('category') || request()->filled('purpose') || request()->boolean('show_empty') || request()->boolean('unique_only') || request('sort', 'name') !== 'name' || request('direction', 'asc') !== 'asc')<a class="button button-outline" href="{{ route('reagents.index', [], false) }}">Сбросить фильтры</a>@endif
 </form>
 
 <div class="grid">

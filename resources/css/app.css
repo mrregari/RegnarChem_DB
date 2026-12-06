@@ -239,6 +239,17 @@ body.drawer-open { overflow: hidden; }
 .reagent-drawer-body .reagent-effects-detail, .reagent-drawer-body .chem-properties { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
 @media (prefers-reduced-motion: reduce) { .reagent-drawer { transition: none; } }
 
+/* ===== Поиск используемых реагентов ===== */
+.reagent-search-select { position: relative; min-width: 0; margin-bottom: var(--sp-3); }
+.reagent-search-select > label { display: block; margin-bottom: 5px; }
+.reagent-search-select > input[type="search"] { width: 100%; }
+.reagent-search-options { position: absolute; z-index: 40; top: calc(100% + 3px); left: 0; right: 0; max-height: 310px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); background: #101923; box-shadow: 0 12px 30px # ;}
+.reagent-search-option { display: flex; flex-direction: column; width: 100%; gap: 2px; padding: 8px 10px; border-bottom: 1px solid #ffffff12; color: var(--text); text-align: left; cursor: poin;}
+.reagent-search-option:hover, .reagent-search-option:focus, .reagent-search-option.is-active { outline: none; background: #263648; color: var(--green);}
+.reagent-search-option small { color: var(--muted); font-size: var(--fs-xs); }
+.reagent-search-empty { padding: 10px; color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 620px) { .reagent-search-options { max-height: 240px; } }
+
 /* ===== Ещё компактнее + кликабельная карточка ===== */
 .reagent-card { cursor: pointer; position: relative; padding: 10px; }
 .reagent-card:hover { border-color: var(--green); }

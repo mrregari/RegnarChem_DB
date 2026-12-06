@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Support\ForkContext;
 
+use App\Support\ReagentClassifier;
 use App\Models\Category;
 use App\Models\Reagent;
 use Illuminate\Http\RedirectResponse;
@@ -19,6 +20,7 @@ class ReagentController extends Controller
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'integer', 'exists:categories,id'],
+            'purpose' => ['nullable', 'string', 'in:'.implode(',', ReagentClassifier::keys())],
             'source' => ['nullable', 'string', 'max:255'],
             'unique_only' => ['nullable', 'boolean'],
             'show_empty' => ['nullable', 'boolean'],
@@ -36,6 +38,19 @@ class ReagentController extends Controller
                 });
             })
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
+            ->when($filters['purpose'] ?? null, function ($query, $purpose) use ($selectedSource) {
+                  $ids = Reagent::query()
+                      ->where('status', 'published')
+                      ->visibleInFork($selectedSource)
+                      ->with('category')
+                      ->get()
+                      ->filter(fn (Reagent $reagent) =>
+                          array_key_exists($purpose, ReagentClassifier::classify($reagent))
+                      )
+                      ->pluck('id');
+
+                  $query->whereIn('id', $ids);
+            })
             ->visibleInFork($selectedSource)
             ->when(! ($filters['show_empty'] ?? false), fn ($query) => $query->useful())
             ->when(($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla', function ($query) use ($selectedSource) {
@@ -90,7 +105,7 @@ class ReagentController extends Controller
         })->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)->values();
         $selectedSourceLabel = $selectedSource ? ($sourceLabels[$selectedSource] ?? $selectedSource) : null;
 
-        return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel'));
+        return view('reagents.index', compact('reagents', 'categories', 'sources', 'selectedSource', 'selectedSourceLabel', 'purposes'));
     }
 
     public function show(Reagent $reagent): View
