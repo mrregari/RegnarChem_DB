@@ -3,8 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\ForkContext;
-
-// use App\Support\ReagentClassifier;
+use App\Support\ReagentClassifier;
 use App\Models\Category;
 use App\Models\Reagent;
 use Illuminate\Http\RedirectResponse;
@@ -17,10 +16,11 @@ class ReagentController extends Controller
 {
     public function index(Request $request): View
     {
+        $purposes = ReagentClassifier::labels();
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
             'category' => ['nullable', 'integer', 'exists:categories,id'],
-            'purpose' => ['nullable', 'string', 'in:'.implode(',', ReagentClassifier::keys())],
+            'purpose' => ['nullable', 'string', Rule::in(array_keys($purposes))],
             'source' => ['nullable', 'string', 'max:255'],
             'unique_only' => ['nullable', 'boolean'],
             'show_empty' => ['nullable', 'boolean'],
@@ -38,19 +38,6 @@ class ReagentController extends Controller
                 });
             })
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
-            ->when($filters['purpose'] ?? null, function ($query, $purpose) use ($selectedSource) {
-                  $ids = Reagent::query()
-                      ->where('status', 'published')
-                      ->visibleInFork($selectedSource)
-                      ->with('category')
-                      ->get()
-                      ->filter(fn (Reagent $reagent) =>
-                          array_key_exists($purpose, ReagentClassifier::classify($reagent))
-                      )
-                      ->pluck('id');
-
-                  $query->whereIn('id', $ids);
-            })
             ->visibleInFork($selectedSource)
             ->when(! ($filters['show_empty'] ?? false), fn ($query) => $query->useful())
             ->when(($filters['unique_only'] ?? false) && $selectedSource && $selectedSource !== 'vanilla', function ($query) use ($selectedSource) {
@@ -58,11 +45,26 @@ class ReagentController extends Controller
                 // а не унаследованные vanilla/родительские реагенты.
                 $query->where('source_fork', $selectedSource);
             });
+        if ($purpose = $filters['purpose'] ?? null) {
+            // Apply classification only to records already allowed by the other filters.
+            // Eager-load categories in batches and do not rewrite imported data.
+            $ids = [];
+            (clone $reagentsQuery)->chunkById(250, function ($batch) use ($purpose, &$ids) {
+                foreach ($batch as $reagent) {
+                    if (array_key_exists($purpose, ReagentClassifier::classify($reagent))) {
+                        $ids[] = (int) $reagent->id;
+                    }
+                }
+            });
+            $reagentsQuery->whereIntegerInRaw('id', $ids);
+        }
+
         $sort = $filters['sort'] ?? 'name';
         $direction = $filters['direction'] ?? 'asc';
         $reagents = $reagentsQuery
             ->when($selectedSource, fn ($query, $source) => $query->orderByRaw('CASE WHEN source_fork = ? THEN 0 WHEN source_fork = ? THEN 1 ELSE 2 END', [$source, 'vanilla']))
-            ->orderBy($sort === 'category' ? 'category_id' : $sort, $direction)->paginate(12)->withQueryString();
+            ->orderBy($sort === 'category' ? 'category_id' : $sort, $direction)
+            ->orderBy('id')->paginate(12)->withQueryString();
 
         $categories = Category::where('type', 'reagent')->orderBy('name')->get();
 
