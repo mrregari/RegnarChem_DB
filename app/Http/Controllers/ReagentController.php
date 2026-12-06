@@ -52,8 +52,8 @@ class ReagentController extends Controller
             ->when($filters['category'] ?? null, fn ($query, $category) => $query->where('category_id', $category))
             ->visibleInFork($selectedSource);
 
-        // Scan only candidates admitted by publication, source and category filters.
-        // Bounded eager-loaded batches avoid one query per reagent. No writes or migrations.
+        // Проверяем только записи, прошедшие фильтры публикации, источника и категории.
+        // Пакетная загрузка связей устраняет запрос для каждого реагента; БД не изменяем.
         $ids = [];
         $ranks = [[], [], []];
         (clone $reagentsQuery)->chunkById(250, function ($batch) use (
@@ -92,7 +92,7 @@ class ReagentController extends Controller
             $cases = [];
             foreach ($ranks as $rank => $rankIds) {
                 if ($rankIds !== []) {
-                    // IDs originate from the database and were cast to integers above.
+                    // Идентификаторы получены из БД и приведены к целым числам.
                     $cases[] = 'WHEN id IN ('.implode(',', $rankIds).') THEN '.$rank;
                 }
             }
@@ -107,8 +107,8 @@ class ReagentController extends Controller
 
         $categories = Category::where('type', 'reagent')->orderBy('name')->get();
 
-        // Build a source directory from the imported catalog. The database can contain
-        // either a registry key (e.g. "vanilla") or the display name from data.json.
+        // Формируем справочник источников из импортированного каталога. БД может содержать
+        // ключ реестра (например vanilla) или отображаемое название из data.json.
         $registry = config('game_sources', []);
         $sourceLabels = [];
         $sourceColors = [];
@@ -159,8 +159,8 @@ class ReagentController extends Controller
         }
         $ordnancePanel = request()->boolean('ordnance_panel');
         if ($ordnancePanel && $reagent->status === 'published') {
-            // Ordnance cards are tied to the SS14 dataset and may refer to a reagent
-            // outside the independently selected chemistry fork. Keep the detail public-only.
+            // Карточки Ordnance связаны с игровыми данными SS14 и могут ссылаться на реагент
+            // за пределами выбранного форка химии. Показываем только опубликованные записи.
             $source = $reagent->source_fork ?: $source;
         } else {
             abort_unless(Reagent::query()->where('status', 'published')->visibleInFork($source)->whereKey($reagent->id)->exists() || Auth::user()?->isAdmin() || Auth::id() === $reagent->user_id, 404);

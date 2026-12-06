@@ -4,47 +4,59 @@ namespace App\Console\Commands;
 
 use App\Models\EquipmentItem;
 use App\Support\DataFreshness;
+use App\Support\EquipmentForkExports;
 use App\Support\EquipmentImportReport;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
 
 class AuditEquipment extends Command
 {
-    protected $signature = 'equipment:audit {--file= : Existing equipment export to inspect}';
-    protected $description = 'Check equipment export coverage and imported counts without changing data';
+    protected $signature = 'equipment:audit {--file= : Проверить отдельный или старый общий JSON вместо каталога выгрузок}';
+    protected $description = 'Проверяет выгрузки экипировки и количество записей в БД без изменения данных';
 
     public function handle(): int
     {
-        $path = $this->option('file') ?: DataFreshness::dataFile('equipment');
-        if (!is_file($path) || !is_readable($path)) {
-            $this->error('Equipment JSON is missing or unreadable: '.$path);
-            return self::FAILURE;
+        $expected = array_keys(config('game_sources', []));
+        if (!$this->option('file') && EquipmentForkExports::hasExports()) {
+            $this->info('Отдельные выгрузки: '.EquipmentForkExports::directory());
+            $report = EquipmentForkExports::auditDirectory($expected);
+        } else {
+            $path = $this->option('file') ?: DataFreshness::dataFile('equipment');
+            $data = EquipmentForkExports::read($path);
+            if ($data === null) {
+                $this->error('JSON отсутствует или повреждён: '.$path);
+                $this->line('Сначала выполните php artisan equipment:sync --fork=all --resume.');
+                return self::FAILURE;
+            }
+            // Явно переданный файл одного форка проверяем относительно его источника.
+            $singleFork = $this->option('file') && is_array($data['reports'] ?? null) && count($data['reports']) === 1
+                ? ($data['reports'][0]['fork'] ?? null) : null;
+            if (is_string($singleFork) && in_array($singleFork, $expected, true)) {
+                $expected = [$singleFork];
+                $report = EquipmentForkExports::inspect($data, $singleFork);
+            } else {
+                $report = EquipmentImportReport::inspect($data, $expected);
+            }
+            unset($data);
         }
-        if (ini_get('memory_limit') !== '-1') ini_set('memory_limit', '1024M');
-        $data = json_decode((string) file_get_contents($path), true);
-        if (!is_array($data)) {
-            $this->error('Invalid JSON: '.json_last_error_msg());
-            return self::FAILURE;
-        }
-        $report = EquipmentImportReport::inspect($data, array_keys(config('game_sources', [])));
         $db = Schema::hasTable('equipment_items') ? EquipmentItem::query()->selectRaw('source_fork, COUNT(*) AS total')
             ->groupBy('source_fork')->pluck('total', 'source_fork') : collect();
-        $forks = array_values(array_unique(array_merge(array_keys($report['sources']), $db->keys()->all(), array_keys(config('game_sources', [])))));
+        $forks = array_values(array_unique(array_merge(array_keys($report['sources']), $db->keys()->all(), $expected)));
         sort($forks);
-        $this->table(['Source', 'Export identities', 'DB rows', 'DB - export'], array_map(function ($fork) use ($report, $db) {
+        $this->table(['Форк', 'В выгрузке', 'В БД', 'БД − выгрузка'], array_map(function ($fork) use ($report, $db) {
             $export = (int) ($report['sources'][$fork] ?? 0);
             $stored = (int) ($db[$fork] ?? 0);
             return [$fork, $export, $stored, $stored - $export];
         }, $forks));
-        $this->table(['Category', 'Export count'], array_map(fn ($key) => [$key, $report['categories'][$key]], array_keys($report['categories'])));
-        $this->line('Unique valid items: '.$report['items'].'; invalid: '.$report['invalid'].'; repeated identities: '.$report['duplicates']);
+        $this->table(['Категория', 'В выгрузке'], array_map(fn ($key) => [$key, $report['categories'][$key]], array_keys($report['categories'])));
+        $this->line('Уникальных корректных записей: '.$report['items'].'; некорректных: '.$report['invalid'].'; дублей: '.$report['duplicates']);
         foreach ($report['issues'] as $issue) $this->warn($issue);
-        $this->line('Read-only audit. Matching counts do not prove that all upstream prototypes are present or identical.');
+        $this->line('Аудит не меняет БД. Совпадение количества не доказывает тождество всех игровых прототипов.');
         if (!$report['complete']) {
-            $this->warn('Export coverage is incomplete or unverified.');
+            $this->warn('Покрытие выгрузки неполное или не подтверждено.');
             return self::FAILURE;
         }
-        $this->info('Export reports cover every configured source without a reported read error.');
+        $this->info('Проверенные выгрузки охватывают все запрошенные источники без заявленных ошибок чтения.');
         return self::SUCCESS;
     }
 }

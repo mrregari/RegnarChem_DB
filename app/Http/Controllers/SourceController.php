@@ -23,8 +23,8 @@ class SourceController extends Controller
         $key = ForkContext::sessionKey($context);
         if (($data['source'] ?? 'all') === 'all') $request->session()->forget($key);
         else $request->session()->put($key, $data['source']);
-        // A fork switch can invalidate a selected item or a page number. Redirect
-        // to an allowlisted route in the same domain instead of a stale URL.
+        // Смена форка может сделать выбранную запись или номер страницы недоступными.
+        // Переходим на разрешённый маршрут того же раздела вместо устаревшего адреса.
         $routes = match ($context) {
             'equipment' => ['equipment-items.index', 'loadouts.index', 'loadouts.create'],
             'botany' => ['tools.botany'],

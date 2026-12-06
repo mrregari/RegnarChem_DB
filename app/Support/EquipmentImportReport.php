@@ -2,15 +2,15 @@
 
 namespace App\Support;
 
-/** Read-only validation of a saved SS14 equipment export. */
+/** Проверка сохранённой выгрузки экипировки SS14 без изменения данных. */
 final class EquipmentImportReport
 {
-    public static function inspect(array $data, array $expectedForks): array
+    public static function inspect(array $data, array $expectedForks, bool $allowEmpty = false): array
     {
         $counts = $categories = $seen = $reports = [];
         $invalid = $duplicates = 0;
         $issues = [];
-        if (!is_array($data['items'] ?? null) || $data['items'] === []) {
+        if (!is_array($data['items'] ?? null) || (!$allowEmpty && $data['items'] === [])) {
             $issues[] = 'No equipment items in the export';
         }
         foreach ((array) ($data['items'] ?? []) as $item) {

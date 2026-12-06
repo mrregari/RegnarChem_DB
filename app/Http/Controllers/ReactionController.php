@@ -50,7 +50,7 @@ class ReactionController extends Controller
         $rows = $graph->search($q, $by);
         $perPage = 24;
         $page = max(1, $request->integer('page', 1));
-        // Clamp to the last page to avoid overflow on arbitrary large query values.
+        // Ограничиваем номер страницы последней страницей, чтобы избежать переполнения.
         $page = min($page, max(1, (int) ceil(count($rows) / $perPage)));
         $directory = new LengthAwarePaginator(array_slice($rows, ($page - 1) * $perPage, $perPage), count($rows), $perPage, $page, ['path' => $request->url()]);
         $directory->withQueryString();

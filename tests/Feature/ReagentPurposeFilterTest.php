@@ -14,7 +14,7 @@ class ReagentPurposeFilterTest extends TestCase
 
     protected function beforeRefreshingDatabase(): void
     {
-        // Never allow this regression test to migrate or wipe a real catalog.
+        // Регрессионный тест не должен выполнять миграции или очистку рабочей базы.
         if (config('database.default') !== 'sqlite'
             || config('database.connections.sqlite.database') !== ':memory:'
             || config('database.connections.sqlite.url')) {

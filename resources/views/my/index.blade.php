@@ -17,7 +17,7 @@
             </div>
             <div class="my-actions">
                 <a class="button button-outline button-small" href="{{ route('my.'.$block['route'].'.edit', $item->id) }}">Изменить</a>
-                <form method="POST" action="{{ route('my.'.$block['route'].'.destroy', $item->id) }}" onsubmit="return confirm('Удалить запись «{{ e($item->name) }}»? Действие необратимо.')">@csrf @method('DELETE')<button class="button button-outline button-small" type="submit">Удалить</button></form>
+                <form method="POST" action="{{ route('my.'.$block['route'].'.destroy', $item->id) }}" onsubmit="return confirm('Удалить эту запись? Действие необратимо.')">@csrf @method('DELETE')<button class="button button-outline button-small" type="submit">Удалить</button></form>
             </div>
         </div>
     @empty
@@ -25,4 +25,5 @@
     @endforelse
 </section>
 @endforeach
+<section class="panel"><h2>Сохранённые игровые рецепты</h2><a href="{{ route('tools.ordnance.recipes', ['scope' => 'mine']) }}">Мои рецепты →</a></section>
 @endsection

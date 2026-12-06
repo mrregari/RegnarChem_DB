@@ -17,17 +17,24 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $adminPassword = env('SEED_ADMIN_PASSWORD', 'Admin-12345');
-        $userPassword = env('SEED_USER_PASSWORD', 'User-12345');
+        $adminPassword = (string) config('demo.admin_password');
+        $userPassword = (string) config('demo.user_password');
+        // Демонстрационные учётные записи не создаются с известными паролями на рабочем сервере.
+        if (app()->environment('production') && (strlen($adminPassword) < 12 || strlen($userPassword) < 12
+            || in_array($adminPassword, ['Admin-12345', 'User-12345'], true)
+            || in_array($userPassword, ['Admin-12345', 'User-12345'], true))) {
+            throw new \RuntimeException('Для рабочей среды задайте уникальные SEED_ADMIN_PASSWORD и SEED_USER_PASSWORD или не запускайте демо-сидер.');
+        }
 
-        User::updateOrCreate(['email' => 'admin@ss14.local'], [
+        // Повторный запуск не сбрасывает пароль и роль существующего пользователя.
+        User::firstOrCreate(['email' => 'admin@ss14.local'], [
             'name' => 'Администратор',
-            'password' => Hash::make((string) config('demo.admin_password')),
+            'password' => Hash::make($adminPassword),
             'role' => 'admin',
         ]);
-        $demo = User::updateOrCreate(['email' => 'user@ss14.local'], [
+        $demo = User::firstOrCreate(['email' => 'user@ss14.local'], [
             'name' => 'Демо-пользователь',
-            'password' => Hash::make((string) config('demo.user_password')),
+            'password' => Hash::make($userPassword),
             'role' => 'user',
         ]);
 

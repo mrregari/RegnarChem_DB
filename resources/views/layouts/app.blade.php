@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>@yield('title', 'Каталог') // Regnar Co.</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <link rel="icon" href="{{ asset('favicon.ico') }}">
@@ -61,7 +62,7 @@
                                 <option value="{{ $source['key'] }}" @selected($selectedSource === $source['key'])>{{ $source['label'] }} ({{ $source['count'] ?? $source['reagents'] }})</option>
                             @endforeach
                         </select>
-                        <button class="button button-small" type="submit">Применить форк</button>
+                        <button class="button button-small" type="submit" data-select-fallback>Применить форк</button>
                     </form>
                     <div class="selected-fork-card" style="--fork-color: {{ $sources->firstWhere('key', $selectedSource)['color'] ?? '#a6e073' }}">
                         <span class="fork-indicator"></span>

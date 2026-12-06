@@ -6,7 +6,7 @@ use App\Models\Category;
 use App\Models\Reagent;
 use InvalidArgumentException;
 
-/** Read-only audit of a saved SS14 extractor snapshot, not of live upstream YAML. */
+/** Аудит сохранённой выгрузки SS14 без записи в БД и без обращения к актуальным YAML. */
 final class ReagentAudit
 {
     public static function inspect(array $data): array
@@ -77,7 +77,7 @@ final class ReagentAudit
             $source = (string) ($raw['source'] ?? 'unknown');
             $name = (string) ($raw['name'] ?? $id);
             $nameRu = (string) ($raw['nameRu'] ?? '');
-            // Reuse the production classifier without querying or saving a model.
+            // Используем тот же классификатор без запроса и сохранения модели.
             $model = new Reagent([
                 'name' => $nameRu !== '' ? $nameRu : $name,
                 'effects' => (string) ($raw['effects'] ?? ''),
@@ -145,8 +145,8 @@ final class ReagentAudit
             }
         }
 
-        // Only same normalized display names are candidates. Never join records,
-        // even when the visible evidence matches: the exporter merges same-ID overrides.
+        // Кандидаты имеют одинаковые нормализованные названия. Записи не объединяем,
+        // даже если данные совпадают: экстрактор объединяет переопределения с одинаковым ID.
         $pairs = [];
         foreach ($aliases as $alias => $ids) {
             sort($ids, SORT_STRING);
@@ -234,7 +234,7 @@ final class ReagentAudit
         return trim((string) preg_replace('/\s+/u', ' ', $name));
     }
 
-    // Sort only sets/maps; preserve the content of each mechanics record.
+    // Сортируем только множества и словари, сохраняя содержимое каждой записи механики.
     private static function effectSignature(array $raw): string
     {
         $fields = [];
@@ -243,7 +243,7 @@ final class ReagentAudit
             sort($values, SORT_STRING);
             $fields[$key] = array_values(array_unique($values));
         }
-        // The free-form exported effects can contain information absent from the tags.
+        // Текстовые эффекты выгрузки могут содержать сведения, отсутствующие в тегах.
         $lines = preg_split('/\s*(?:;|·|•|\R)\s*/u', trim((string) ($raw['effects'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
         sort($lines, SORT_STRING);
         $fields['effects'] = array_values(array_unique($lines));
@@ -265,8 +265,8 @@ final class ReagentAudit
             unset($products[$target]);
             $mixers = (array) ($reaction['mixer'] ?? []);
             sort($mixers, SORT_STRING);
-            // Keep other product and ingredient IDs exact; do not assume aliases
-            // have identical behaviour, or silently ignore conditions/catalysts.
+            // Сохраняем точные ID других продуктов и компонентов; не считаем псевдонимы
+            // идентичными и не игнорируем условия или катализаторы.
             $signatures[] = self::encodeCanonical([
                 'reactants' => $reaction['reactants'], 'target_amount' => $amount, 'other_products' => $products,
                 'min_temp' => $reaction['minTemp'] ?? null, 'max_temp' => $reaction['maxTemp'] ?? null,

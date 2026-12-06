@@ -9,6 +9,7 @@
     if (!form || !grid || !pagination) return;
 
     let requestId = 0;
+    let filterTimer;
 
     async function filterCatalog(url, addHistory = true) {
         const currentRequest = ++requestId;
@@ -74,8 +75,8 @@
                     'Прокрути вниз — каталог подгрузит следующую страницу.';
             }
 
-            if (addHistory) {
-                history.pushState({}, '', url);
+            if (addHistory && nextUrl.href !== window.location.href) {
+                history.pushState({}, '', nextUrl.href);
             }
 
             // Сообщаем скрипту бесконечной прокрутки,
@@ -97,12 +98,27 @@
     // Поиск и фильтрация
     form.addEventListener('submit', event => {
         event.preventDefault();
+        clearTimeout(filterTimer);
 
         const params = new URLSearchParams(new FormData(form));
         const url = form.action + '?' + params.toString();
 
         filterCatalog(url);
     });
+
+    // Поиск обновляется автоматически только при изменении именованных полей формы.
+    form.addEventListener('input', event => {
+        if (event.target.name !== 'q') return;
+        clearTimeout(filterTimer);
+        ++requestId;
+        document.dispatchEvent(new Event('reagent:filters-loading'));
+        filterTimer = setTimeout(() => form.requestSubmit(), 300);
+    });
+    form.addEventListener('change', event => {
+        if (event.target.matches('select, input[type="checkbox"]')) form.requestSubmit();
+    });
+    const fallback = form.querySelector('[data-auto-filter-fallback]');
+    if (fallback) fallback.hidden = true;
 
     // Сброс фильтров
     const resetLink = form.querySelector('a.button-outline');
@@ -125,16 +141,12 @@
                 field.value = params.get(field.name) || defaults[field.name] || '';
             }
         }
-        // Clear generic native-select search inputs so hidden options do not
-        // remain filtered after navigation or a reset.
-        form.querySelectorAll('.select-search-input').forEach(input => {
-            input.value = '';
-            input.dispatchEvent(new Event('input'));
-        });
+
     }
 
     // Кнопки «Назад» и «Вперёд» браузера
     window.addEventListener('popstate', () => {
+        clearTimeout(filterTimer);
         syncFields(new URL(location.href).searchParams);
         filterCatalog(location.href, false);
     });

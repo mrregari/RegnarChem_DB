@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Models\Reagent;
 
-/** Read-only, conservative classification of imported SS14 game data. */
+/** Классификация импортированных игровых данных SS14 без изменения записей. */
 final class ReagentClassifier
 {
     private const LABELS = [
@@ -23,8 +23,8 @@ final class ReagentClassifier
         'unknown' => 'Назначение не определено',
     ];
 
-    // Explicit group/category metadata emitted by categorize_reagent().
-    // These are broad source labels, not proof of any particular effect.
+    // Явные метаданные группы и категории из categorize_reagent().
+    // Это общие категории источника, а не доказательство конкретного эффекта.
     private const SOURCE_PURPOSES = [
         'medicine' => 'medicine', 'медицина' => 'medicine',
         'toxins' => 'toxins', 'токсины' => 'toxins',
@@ -53,7 +53,7 @@ final class ReagentClassifier
         return array_keys(self::LABELS);
     }
 
-    /** @return array<string, string> Purpose keys and labels, in display order. */
+    /** @return array<string, string> Ключи и названия назначений в порядке отображения. */
     public static function classify(Reagent $reagent): array
     {
         $extra = is_array($reagent->extra_data) ? $reagent->extra_data : [];
@@ -71,8 +71,8 @@ final class ReagentClassifier
             }
         }
 
-        // The extractor uses signed, directional HealthChange tags. Do not
-        // infer healing from ambiguous tags such as blood, bleed or temperature.
+        // Экстрактор использует направленные теги HealthChange. Не определяем
+        // лечение по неоднозначным тегам blood, bleed или temperature.
         foreach ((array) ($extra['effectTags'] ?? []) as $tag) {
             if (! is_string($tag)) {
                 continue;
@@ -89,7 +89,7 @@ final class ReagentClassifier
             }
         }
 
-        // Digestion/Bloodstream/Respiration are routes of exposure, not purposes.
+        // Digestion/Bloodstream/Respiration — пути воздействия, а не назначения.
         foreach ((array) ($extra['metabolismPaths'] ?? []) as $path) {
             if (! is_string($path)) {
                 continue;
@@ -110,8 +110,8 @@ final class ReagentClassifier
             }
         }
 
-        // Recognize only known game-mechanics summaries. Never classify by
-        // reagent name, free-form description, or a condition's reagent name.
+        // Распознаём только известные описания игровых механик. Не классифицируем по
+        // названию, свободному описанию или названию реагента внутри условия.
         $mechanics = (array) ($extra['verifiedMechanics'] ?? []);
         foreach (preg_split('/\s*(?:;|·|•|\R)\s*/u', (string) $reagent->effects) ?: [] as $line) {
             $mechanics[] = $line;
@@ -148,8 +148,8 @@ final class ReagentClassifier
             }
         }
 
-        // Generic source group "Other" and unrecognized data are not evidence.
-        // Missing classification never means deletion or exclusion from synthesis.
+        // Общая группа Other и нераспознанные данные не подтверждают назначение.
+        // Отсутствие назначения не означает удаление или исключение из синтеза.
         return $purposes === [] ? ['unknown' => self::LABELS['unknown']] : array_intersect_key(self::LABELS, $purposes);
     }
 }

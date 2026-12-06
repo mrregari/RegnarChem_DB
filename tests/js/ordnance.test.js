@@ -1,6 +1,11 @@
 // Запуск: node tests/js/ordnance.test.js (зависимостей нет). Проверяет расчёт и подбор под желаемый эффект.
-const assert = require('assert');
-const C = require('../../public/js/ordnance.js');
+import assert from 'node:assert';
+import { createRequire } from 'node:module';
+import '../../public/js/ordnance.js';
+
+// Игровой модуль публикует OrdCalc глобально, а JSON читаем через загрузчик Node.js.
+const require = createRequire(import.meta.url);
+const C = globalThis.OrdCalc;
 const D = require('../../resources/data/ordnance/stories_cm.json');
 const casing = id => D.casings[id];
 const M15 = casing('RMCM15GrenadeCasing'), MORTAR = casing('RMC80mmMortarWarhead');

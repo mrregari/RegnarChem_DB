@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\OrdnanceRecipe;
 use App\Models\OrdnanceRecipeFavorite;
 use App\Models\OrdnanceRecipeRating;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,9 +17,10 @@ class OrdnanceRecipeController extends Controller
 {
     public function index(Request $request): View
     {
-        $requestedScope = (string) $request->query('scope', 'public');
+        $filters = $request->validate(['scope' => ['nullable', 'in:public,mine,favorites'], 'sort' => ['nullable', 'in:top,month,new']]);
+        $requestedScope = $filters['scope'] ?? 'public';
         $scope = $request->user() && in_array($requestedScope, ['mine', 'favorites'], true) ? $requestedScope : 'public';
-        $sort = $request->validate(['sort' => ['nullable', 'in:top,month,new']])['sort'] ?? 'top';
+        $sort = $filters['sort'] ?? 'top';
         $query = OrdnanceRecipe::query()->with('user:id,name')->withCount('ratings')->withAvg('ratings', 'rating');
 
         if ($scope === 'mine') {
@@ -35,19 +38,19 @@ class OrdnanceRecipeController extends Controller
             $query->whereHas('ratings', $recentRatings)
                 ->withCount(['ratings as recent_ratings_count' => $recentRatings])
                 ->withAvg(['ratings as recent_ratings_avg' => $recentRatings], 'rating')
-                ->orderByRaw('((COALESCE(recent_ratings_avg, 0) * recent_ratings_count) + (3.5 * 5)) / (recent_ratings_count + 5) DESC')
+                ->orderByRaw('((COALESCE((SELECT SUM(rr.rating) FROM ordnance_recipe_ratings rr WHERE rr.recipe_id = ordnance_recipes.id AND rr.created_at >= ?), 0) + (3.5 * 5)) / ((SELECT COUNT(*) FROM ordnance_recipe_ratings rc WHERE rc.recipe_id = ordnance_recipes.id AND rc.created_at >= ?) + 5)) DESC', [$since, $since])
                 ->orderByDesc('recent_ratings_count');
         }
 
         if ($sort === 'top' && $scope === 'public') {
-            // Bayesian average: a new recipe with one 5-star vote won't outrank an established one.
+            // Байесовское среднее уменьшает влияние малого числа оценок.
             $query->orderByRaw('((COALESCE((SELECT AVG(rr.rating) FROM ordnance_recipe_ratings rr WHERE rr.recipe_id = ordnance_recipes.id), 0) * (SELECT COUNT(*) FROM ordnance_recipe_ratings rc WHERE rc.recipe_id = ordnance_recipes.id)) + (3.5 * 5)) / ((SELECT COUNT(*) FROM ordnance_recipe_ratings rn WHERE rn.recipe_id = ordnance_recipes.id) + 5) DESC')
                 ->orderByDesc('ratings_count');
         } elseif ($sort === 'new' || $scope !== 'public') {
             $query->latest();
         }
 
-        $recipes = $query->paginate(12)->withQueryString();
+        $recipes = $query->orderByDesc('ordnance_recipes.id')->paginate(12)->withQueryString();
         $userId = $request->user()?->id;
         $recipeIds = $recipes->getCollection()->pluck('id');
         $myRatings = $userId ? OrdnanceRecipeRating::query()->where('user_id', $userId)->whereIn('recipe_id', $recipeIds)->pluck('rating', 'recipe_id') : collect();
@@ -61,35 +64,23 @@ class OrdnanceRecipeController extends Controller
     {
         [$validated, $payload] = $this->validatedRecipe($request);
         $hash = $this->compositionHash($payload);
-        $existing = OrdnanceRecipe::query()->where('composition_hash', $hash)->first();
-
-        if ($existing) {
-            if ($existing->user_id === $request->user()->id) {
-                return response()->json([
-                    'ok' => true,
-                    'duplicate' => true,
-                    'id' => $existing->id,
-                    'message' => 'Такой состав уже сохранён. Открываю существующую запись.',
-                    'url' => route('tools.ordnance.recipes', ['scope' => 'mine'], false),
-                ]);
-            }
-
+        // Уникальность проверяется только внутри записей владельца. Чужие личные записи не раскрываются.
+        $recipe = $request->user()->ordnanceRecipes()->firstOrCreate(
+            ['composition_hash' => $hash],
+            [
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'visibility' => $validated['visibility'],
+                'payload' => $payload,
+            ]
+        );
+        if (!$recipe->wasRecentlyCreated) {
             return response()->json([
-                'ok' => false,
-                'message' => $existing->visibility === 'public'
-                    ? 'Такой состав уже опубликован в общем каталоге. Повторно сохранять его не нужно.'
-                    : 'Такой состав уже сохранён. Создание дубликата невозможно.',
-            ], 409);
+                'ok' => true, 'duplicate' => true, 'id' => $recipe->id,
+                'message' => 'Такой состав уже сохранён в ваших записях.',
+                'url' => route('tools.ordnance.recipes', ['scope' => 'mine'], false),
+            ]);
         }
-
-        $recipe = $request->user()->ordnanceRecipes()->create([
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'visibility' => $validated['visibility'],
-            'payload' => $payload,
-            'composition_hash' => $hash,
-        ]);
-
         return response()->json(['ok' => true, 'id' => $recipe->id, 'url' => route('tools.ordnance.recipes', ['scope' => 'mine'], false)], 201);
     }
 
@@ -98,34 +89,30 @@ class OrdnanceRecipeController extends Controller
         abort_unless($recipe->user_id === $request->user()->id, 404);
         [$validated, $payload] = $this->validatedRecipe($request);
         $hash = $this->compositionHash($payload);
-        $duplicate = OrdnanceRecipe::query()
-            ->where('composition_hash', $hash)
-            ->where('id', '<>', $recipe->id)
-            ->first();
-
-        if ($duplicate) {
-            return response()->json([
-                'ok' => false,
-                'message' => $duplicate->visibility === 'public'
-                    ? 'Такой состав уже опубликован в общем каталоге.'
-                    : 'Такой состав уже сохранён. Создание дубликата невозможно.',
-            ], 409);
+        $duplicate = fn () => $request->user()->ordnanceRecipes()
+            ->where('composition_hash', $hash)->where('id', '<>', $recipe->id)->exists();
+        $conflict = fn () => response()->json(['ok' => false, 'message' => 'Такой состав уже сохранён в ваших записях.'], 409);
+        if ($duplicate()) return $conflict();
+        try {
+            $recipe->update([
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'visibility' => $validated['visibility'],
+                'payload' => $payload,
+                'composition_hash' => $hash,
+            ]);
+        } catch (QueryException $error) {
+            // Одновременное сохранение того же состава не должно приводить к ошибке 500.
+            if ($duplicate()) return $conflict();
+            throw $error;
         }
-
-        $recipe->update([
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'visibility' => $validated['visibility'],
-            'payload' => $payload,
-            'composition_hash' => $hash,
-        ]);
 
         return response()->json(['ok' => true, 'id' => $recipe->id]);
     }
 
     public function destroy(Request $request, OrdnanceRecipe $recipe): RedirectResponse
     {
-        abort_unless($recipe->user_id === $request->user()->id || $request->user()->isAdmin(), 404);
+        abort_unless($recipe->user_id === $request->user()->id || ($request->user()->isAdmin() && $recipe->visibility === 'public'), 404);
         $recipe->delete();
         return back()->with('success', 'Рецепт удалён.');
     }
@@ -135,9 +122,9 @@ class OrdnanceRecipeController extends Controller
         abort_unless($recipe->visibility === 'public', 404);
         abort_if($recipe->user_id === $request->user()->id, 403, 'Нельзя оценивать собственный рецепт.');
         $validated = $request->validate(['rating' => ['required', 'integer', 'between:1,5']]);
-        OrdnanceRecipeRating::updateOrCreate(
-            ['recipe_id' => $recipe->id, 'user_id' => $request->user()->id],
-            ['rating' => $validated['rating']]
+        OrdnanceRecipeRating::query()->upsert(
+            [['recipe_id' => $recipe->id, 'user_id' => $request->user()->id, 'rating' => $validated['rating'], 'created_at' => now(), 'updated_at' => now()]],
+            ['recipe_id', 'user_id'], ['rating', 'updated_at']
         );
         return back()->with('success', 'Оценка сохранена.');
     }
@@ -145,15 +132,21 @@ class OrdnanceRecipeController extends Controller
     public function favorite(Request $request, OrdnanceRecipe $recipe): RedirectResponse
     {
         abort_unless($recipe->visibility === 'public' || $recipe->user_id === $request->user()->id, 404);
-        $favorite = OrdnanceRecipeFavorite::where('recipe_id', $recipe->id)->where('user_id', $request->user()->id)->first();
-        $favorite ? $favorite->delete() : OrdnanceRecipeFavorite::create(['recipe_id' => $recipe->id, 'user_id' => $request->user()->id]);
+        DB::transaction(function () use ($request, $recipe): void {
+            $locked = OrdnanceRecipe::query()->lockForUpdate()->findOrFail($recipe->id);
+            abort_unless($locked->visibility === 'public' || $locked->user_id === $request->user()->id, 404);
+            $favorite = OrdnanceRecipeFavorite::where('recipe_id', $locked->id)->where('user_id', $request->user()->id);
+            if (!$favorite->delete()) {
+                OrdnanceRecipeFavorite::create(['recipe_id' => $locked->id, 'user_id' => $request->user()->id]);
+            }
+        });
         return back();
     }
 
     public function payload(Request $request, OrdnanceRecipe $recipe): JsonResponse
     {
-        abort_unless($recipe->visibility === 'public' || $recipe->user_id === $request->user()->id, 404);
-        return response()->json(['id' => $recipe->id, 'title' => $recipe->title, 'payload' => $recipe->payload]);
+        abort_unless($recipe->visibility === 'public' || $recipe->user_id === $request->user()?->id, 404);
+        return response()->json(['id' => $recipe->id, 'title' => $recipe->title, 'payload' => $recipe->payload])->header('Cache-Control', 'private, no-store');
     }
 
     private function compositionHash(array $payload): string
@@ -195,7 +188,7 @@ class OrdnanceRecipeController extends Controller
         $mix = $data['payload']['mix'];
         $volume = 0.0;
         foreach ($mix as $reagentId => $amount) {
-            if (!is_string($reagentId) || !array_key_exists($reagentId, $gameData['reagents']) || !is_numeric($amount) || (float) $amount <= 0) {
+            if (!is_string($reagentId) || !array_key_exists($reagentId, $gameData['reagents']) || !is_numeric($amount) || !is_finite((float) $amount) || round((float) $amount, 3) <= 0) {
                 throw ValidationException::withMessages(['payload.mix' => 'Состав содержит неизвестный реагент или некорректное количество.']);
             }
             $mix[$reagentId] = round((float) $amount, 3);

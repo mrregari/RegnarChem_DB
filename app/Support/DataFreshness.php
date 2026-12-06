@@ -142,15 +142,20 @@ final class DataFreshness
         $rows = self::rowCount($dataset);
         $file = self::dataFile($dataset);
         $syncedAt = isset($s['synced_at']) ? (int) $s['synced_at'] : null;
-        if ($syncedAt === null && $rows > 0 && is_file($file)) {
+        if ($syncedAt === null && $rows > 0 && is_file($file)
+            && ($dataset !== 'equipment' || !EquipmentForkExports::hasExports())) {
             $syncedAt = (int) filemtime($file); // данные импортированы до появления этого механизма
         }
         $maxAge = (int) config('extractors.max_age_days.'.$dataset, 14);
         $running = isset($s['started_at']) && (time() - (int) $s['started_at']) < (int) config('extractors.running_timeout_hours', 3) * 3600;
         $failedRecently = isset($s['failed_at']) && (time() - (int) $s['failed_at']) < (int) config('extractors.retry_after_minutes', 360) * 60;
 
+        // Несколько загруженных форков ещё не подтверждают свежесть всего каталога.
+        $state = $dataset === 'equipment' && $rows > 0 && $syncedAt === null
+            ? 'stale' : self::evaluate($rows, $syncedAt, $maxAge);
+
         return [
-            'state' => self::evaluate($rows, $syncedAt, $maxAge),
+            'state' => $state,
             'rows' => $rows,
             'synced_at' => $syncedAt,
             'age_days' => $syncedAt ? round((time() - $syncedAt) / 86400, 1) : null,

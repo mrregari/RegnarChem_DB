@@ -4,7 +4,7 @@ namespace App\Support;
 
 use App\Models\Reagent;
 
-/** Read-only catalog decisions based on imported SS14 game metadata. */
+/** Правила каталога на основе импортированных игровых метаданных SS14, без записи в БД. */
 final class ReagentCatalog
 {
     private const EFFECT_LABELS = [
@@ -58,7 +58,7 @@ final class ReagentCatalog
         return $result;
     }
 
-    /** Exact imported tags, plus conservative recognition of verified summaries. */
+    /** Точные импортированные теги и распознавание подтверждённых описаний эффектов. */
     public static function effects(Reagent $reagent): array
     {
         $extra = self::extra($reagent);
@@ -69,7 +69,7 @@ final class ReagentCatalog
             }
         }
         foreach (self::mechanics($reagent) as $line) {
-            // Conditions mention other reagents and must not be interpreted as effects.
+            // Условия могут упоминать другие реагенты и не должны считаться эффектами.
             $line = trim((string) preg_replace('/\s*\(if\b.*$/iu', '', $line));
             $line = trim((string) preg_replace('/\s*@\s*[0-9.]+\s*%\s*$/u', '', $line));
             if (preg_match('/^(?:(?:Deals|Heals)\s+[A-Za-z]+\s+-?\d+(?:\.\d+)?(?:\s*\(even\))?\s*)+$/uD', $line)) {
@@ -109,7 +109,7 @@ final class ReagentCatalog
         return $keys;
     }
 
-    /** Match literal text consistently across database collations. */
+    /** Буквальный поиск текста независимо от правил сравнения строк в СУБД. */
     public static function matchesSearch(Reagent $reagent, string $query): bool
     {
         $query = trim($query);
@@ -125,7 +125,7 @@ final class ReagentCatalog
         return false;
     }
 
-    /** Rank confirmed healing first; source category alone is weaker evidence. */
+    /** Подтверждённое лечение имеет приоритет; одной категории источника недостаточно. */
     public static function priority(Reagent $reagent, array $purposes, array $effects): int
     {
         if (isset($effects['healing'])) {
@@ -134,7 +134,7 @@ final class ReagentCatalog
         return isset($purposes['medicine']) ? 2 : 3;
     }
 
-    /** Index published reaction references once, including catalysts. No database calls here. */
+    /** Однократная индексация связей опубликованных реакций и катализаторов без запросов к БД. */
     public static function reactionIndex(iterable $reactions, ?array $visibleIds = null, ?string $source = null): array
     {
         $index = ['used' => [], 'products' => [], 'visible' => [], 'changes' => []];
@@ -163,7 +163,7 @@ final class ReagentCatalog
         return $index;
     }
 
-    /** Hide only records without any description, effect or known practical use. */
+    /** Скрываем только записи без описания, эффектов и известного применения. */
     public static function useful(Reagent $reagent, array $index, ?array $effects = null): bool
     {
         $extra = self::extra($reagent);
@@ -177,7 +177,7 @@ final class ReagentCatalog
             || isset($index['used'][$reagent->id]) || isset($index['products'][$reagent->id]);
     }
 
-    /** Annotations describe differences in the export, not reconstructed fork variants. */
+    /** Аннотации описывают отличия из выгрузки, а не восстановленные версии форков. */
     public static function forkChanges(Reagent $reagent, array $index, ?string $source = null): array
     {
         $changes = $index['changes'][$reagent->id] ?? [];

@@ -4,13 +4,13 @@ namespace App\Support;
 
 use Illuminate\Http\Request;
 
-/** Keeps source selection independent for each catalog domain. */
+/** Хранит независимый выбор источника для каждого раздела каталога. */
 final class ForkContext
 {
     public static function context(Request $request): string
     {
         $route = (string) ($request->route()?->getName() ?? '');
-        if (str_starts_with($route, 'equipment-items.') || str_starts_with($route, 'loadouts.')) return 'equipment';
+        if (str_starts_with($route, 'equipment-items.') || str_starts_with($route, 'loadouts.') || str_starts_with($route, 'my.loadouts.')) return 'equipment';
         if ($route === 'tools.botany' || ($route === 'reagents.show' && $request->query('context') === 'botany')) return 'botany';
         return 'chemistry';
     }
@@ -27,6 +27,6 @@ final class ForkContext
     public static function selected(Request $request, ?string $context = null): ?string
     {
         $context ??= self::context($request);
-        return $request->session()->get(self::sessionKey($context), $context === 'chemistry' ? null : null);
+        return $request->session()->get(self::sessionKey($context), null);
     }
 }

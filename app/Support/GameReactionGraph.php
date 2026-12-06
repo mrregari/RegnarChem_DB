@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\Reaction;
 use App\Models\Reagent;
 
-/** Read-only graph of published SS14 game records. Never infer missing fork variants. */
+/** Граф опубликованных игровых данных SS14 без изменения БД и догадок о вариантах форков. */
 final class GameReactionGraph
 {
     public const MAX_DEPTH = 5;
@@ -27,7 +27,7 @@ final class GameReactionGraph
         );
     }
 
-    /** The caller supplies fork-scoped records; also guard status and explicit blocks here. */
+    /** Вызывающий код передаёт записи выбранного форка; дополнительно проверяем статус и блокировки. */
     public function __construct(iterable $reagents, iterable $reactions, private ?string $source = null)
     {
         foreach ($reagents as $reagent) {
@@ -113,7 +113,7 @@ final class GameReactionGraph
         ];
     }
 
-    /** Available recipes first, then selected source, then deterministic ID order. */
+    /** Сначала доступные рецепты, затем выбранный источник и стабильный порядок по ID. */
     public function recipesFor(int $product): array
     {
         $rows = array_map(fn ($id) => $this->recipes[$id], $this->byProduct[$product] ?? []);
@@ -143,7 +143,7 @@ final class GameReactionGraph
             $item->extra_data['name'] ?? null, $item->extra_data['nameRu'] ?? null);
     }
 
-    /** Literal, case-insensitive name/ID search over visible results and input records. */
+    /** Буквальный поиск без учёта регистра по названиям и ID видимых результатов и компонентов. */
     public function search(string $query = '', string $by = 'all'): array
     {
         $query = trim($query);
@@ -170,7 +170,7 @@ final class GameReactionGraph
         return $rows;
     }
 
-    /** Each path owns its cycle guard; shared subtrees appear in both branches. */
+    /** Каждая ветвь имеет собственную защиту от циклов; общие поддеревья не теряются. */
     public function tree(int $target, ?int $recipeId = null, int $maxDepth = self::MAX_DEPTH, int $maxNodes = self::MAX_NODES): array
     {
         $maxDepth = max(0, min(self::MAX_DEPTH, $maxDepth));

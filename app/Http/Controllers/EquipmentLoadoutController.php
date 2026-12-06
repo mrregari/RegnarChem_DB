@@ -131,7 +131,7 @@ class EquipmentLoadoutController extends Controller
             ]);
             foreach ($data['items'] as $itemData) {
                 if (! empty($itemData['equipment_item_id'])) {
-                    // Use the very same visibility rule as the catalog and builder.
+                    // Применяем те же правила видимости, что в каталоге и конструкторе.
                     $selectedSource = ForkContext::selected(request(), 'equipment');
                     $catalogItem = EquipmentCatalog::query($selectedSource)->find($itemData['equipment_item_id']);
                     if (! $catalogItem) {

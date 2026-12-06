@@ -19,3 +19,13 @@ yarn-error.log
 /.vscode
 /cache
 *.patch
+
+# Локальные результаты тестирования и кэш Python.
+__pycache__/
+*.py[cod]
+.env.testing
+/storage/app/reagent-audit-*.json
+/storage/app/equipment-preview-*.json
+/storage/app/equipment-items.json
+
+/storage/app/equipment-forks/

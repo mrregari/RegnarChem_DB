@@ -143,7 +143,7 @@ class SyncChemistry extends Command
         return self::SUCCESS;
     }
 
-    /** Build a readable effect summary from structured extractor output when legacy effects is empty. */
+    /** Формирует описание эффектов по структурированным данным, если старое поле пустое. */
     private function normalizeEffects(array $reagent): ?string
     {
         $parts = [];

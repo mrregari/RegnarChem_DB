@@ -424,7 +424,7 @@
     const ids = colorAgents(), colors = ids.map(id => rgb(D.reagents[id].color)), n = ids.length;
     if (!n) return null;
     let weights = Array(n).fill(1 / n);
-    // Projected gradient descent over the convex mixture of reagent colors.
+    // Проекционный градиентный спуск по выпуклой комбинации игровых цветов.
     let lipschitz = 0; for (const c of colors) lipschitz += c.reduce((a, x) => a + x * x, 0);
     const step = 1 / Math.max(1, lipschitz);
     for (let iter = 0; iter < 1800; iter++) {

@@ -34,7 +34,7 @@
     <label>ПОРЯДОК <select name="direction"><option value="asc" @selected(request('direction', 'asc') === 'asc')>По возрастанию</option><option value="desc" @selected(request('direction') === 'desc')>По убыванию</option></select></label>
     <label class="reagent-unique-toggle"><input type="checkbox" name="show_empty" value="1" @checked(request()->boolean('show_empty'))> Показывать реагенты без описания и эффектов</label>
     <label class="reagent-unique-toggle"><input type="checkbox" name="unique_only" value="1" @checked(request()->boolean('unique_only')) @disabled(!$selectedSource || $selectedSource === 'vanilla')> Собственные и изменённые записи выбранного форка</label>
-    <button class="button" type="submit">Найти →</button>
+    <button class="button" type="submit" data-auto-filter-fallback>Найти →</button>
     <a class="button button-outline" href="{{ route('reagents.index', [], false) }}">Сбросить фильтры</a>
 </form>
 <p class="muted">Реагенты с известным источником, рецептом или участием в опубликованных реакциях остаются видимыми. Метки отличий относятся к импортированным игровым данным; отсутствие метки не подтверждает совпадение форков.</p>

@@ -21,7 +21,7 @@
                         <span class="muted"> · {{ $item->user->name }}</span>
                     </div>
                     <div class="actions">
-                        <a href="{{ route('loadouts.show', $item) }}">Просмотр ↗</a>
+                        <a href="{{ route('loadouts.show', $item) }}">Просмотр ↗</a> · <a href="{{ route('my.loadouts.edit', $item) }}">Изменить</a>
                         <form method="POST" action="{{ route('admin.loadouts.approve', $item) }}">@csrf
                             <button class="button button-small" type="submit">Одобрить</button>
                         </form>

@@ -17,7 +17,7 @@
     function addRow() {
         if (list.querySelectorAll('[data-mixture-row]').length >= 20) return;
         const row = template.content.firstElementChild.cloneNode(true);
-        // Unique native label/ID even if the Vite enhancement fails to load.
+        // Уникальные идентификатор и подпись сохраняются даже без сборки Vite.
         const select = row.querySelector('select');
         select.id += '-' + (++rowSerial);
         row.querySelector('label').htmlFor = select.id;

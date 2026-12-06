@@ -19,3 +19,11 @@ test('empty and unmatched searches', () => {
     assert.ok(matchesSearch('Kelotane', '  '));
     assert.ok(!matchesSearch('Kelotane', 'Water'));
 });
+
+
+test('ordinary select options search labels and identifiers', () => {
+    assert.ok(matchesSearch('Prototype ID prototype_id:asc', 'prototype id'));
+    assert.ok(matchesSearch('Armor Outer armor_outer', 'armorouter'));
+    assert.ok(matchesSearch('All categories', 'categories all'));
+    assert.ok(!matchesSearch('Ascending asc', 'descending'));
+});

@@ -34,7 +34,7 @@ final class AuditReagents extends Command
             $report = ReagentAudit::inspect($data);
             $report['snapshot']['sha256'] = hash('sha256', $contents);
             $json = json_encode($report, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)."\n";
-            // Exclusive creation protects the source snapshot and previous reports.
+            // Создание нового файла защищает исходную выгрузку и предыдущие отчёты.
             $handle = @fopen($output, 'xb');
             if ($handle === false) {
                 throw new RuntimeException('Cannot create report (file exists or parent directory is unavailable): '.$output);

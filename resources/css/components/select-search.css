@@ -1,22 +1,12 @@
-.select-search-input {
-    display: block;
-    width: 100%;
-    min-width: 0;
-    margin: .35rem 0 .45rem;
-    padding: .55rem .7rem;
-    border: 1px solid var(--line, #294048);
-    border-radius: 7px;
-    background: rgba(3, 10, 14, .72);
-    color: var(--text, #d4e6e6);
-    font: inherit;
-    font-size: var(--fs-sm, 12px);
-}
-.select-search-input:focus {
-    outline: 1px solid var(--green, #a6e073);
-    border-color: var(--green, #a6e073);
-}
-.select-search-input::placeholder { color: var(--muted, #829da3); }
-
-/* A mixture row already supplies its own grid spacing. */
+/* Один видимый элемент для каждого одиночного списка. Исходный select
+   сохраняет значение формы и остаётся видимым, если JavaScript не запустился. */
+.unified-select { display: block; position: relative; width: 100%; min-width: 0; flex: 1 1 0; }
+.unified-select > select[hidden] { display: none !important; }
+.unified-select > .unified-select-input { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+.unified-select-input[aria-expanded="true"] { border-color: var(--green, #a6e073); }
+.unified-select-input[aria-invalid="true"] { border-color: var(--red, #ed7777); }
+.unified-select .unified-select-popup { position: fixed; z-index: 1000; right: auto; overflow: auto; box-sizing: border-box; }
+.unified-select-list, .unified-select .reagent-search-empty { display: block; }
+.unified-select [role="option"][aria-selected="true"] { color: var(--green, #a6e073); }
+.source-picker:has(.unified-select) [data-select-fallback] { display: none; }
 .mixture-row .reagent-search-select { margin-bottom: 0; }
-.reagent-search-select [aria-invalid="true"] { border-color: var(--red, #ed7777); }

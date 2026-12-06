@@ -26,7 +26,7 @@ class ToolsController extends Controller
         $source = ForkContext::selected($request, 'botany');
         $query = CatalogSources::botany(Reagent::query()->where('status', 'published')->visibleInFork($source)->with('category'));
         if ($source) {
-            // The common visibility scope historically allowed blocked parent copies.
+            // Общие правила видимости ранее пропускали заблокированные родительские записи.
             $query->where(fn ($w) => $w->whereNull('fork_status->'.$source)->orWhere('fork_status->'.$source, '!=', 'blocked'));
         }
         if ($q !== '') {
@@ -69,7 +69,7 @@ class ToolsController extends Controller
         abort_if(isset($data['reagent']) && ! $selected, 404);
         $recipeId = isset($data['recipe']) ? (int) $data['recipe'] : null;
         $requestedRecipe = $selected && $recipeId ? $graph->recipe($recipeId, (int) $selected->id) : null;
-        // In the combined catalog, use one actual game source for the tree.
+        // В общем каталоге строим дерево по одному конкретному игровому источнику.
         $treeSource = $source ?: ($requestedRecipe['source'] ?? $selected?->source_fork);
         $treeGraph = $treeSource && $treeSource !== $source ? GameReactionGraph::load($treeSource) : $graph;
         $alternatives = $selected ? $treeGraph->recipesFor((int) $selected->id) : [];

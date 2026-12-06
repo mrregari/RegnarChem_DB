@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Extract searchable equipment prototypes from configured SS14 forks.
+"""Извлекает прототипы экипировки из настроенных форков SS14.
 
-This intentionally stores source YAML components instead of pretending to
-fully emulate RobustToolbox prototype inheritance. Parent ids are retained so
-that inheritance can be resolved incrementally and the UI can distinguish
-verified raw values from absent values.
+Сохраняются исходные компоненты YAML, а не имитация полного наследования
+RobustToolbox. Идентификаторы родителей позволяют постепенно разрешать
+наследование и отличать подтверждённые значения от отсутствующих данных.
 """
 from __future__ import annotations
 import argparse, hashlib, json, os, re, sys, tempfile, time, subprocess, urllib.error, urllib.parse, urllib.request
@@ -28,20 +27,118 @@ def type_constructor(loader, suffix, node):
 SS14Loader.add_multi_constructor('!type:', type_constructor)
 
 KEYWORDS = re.compile(r'(clothing|weapon|gun|ammo|ammunition|grenade|explos|armor|armour|backpack|belt|storage|security|tactical|implant|shield|helmet|suit|medical|medkit|tool|melee|sword|mech|combat|equipment|handcuff|restraint|bullet|magazine|cartridge|bomb|ordnance|holster|flashbang|riot|space\s*marine)', re.I)
-COMPONENT_HINTS = {
- 'Clothing':'armor', 'Armor':'armor', 'Gun':'weapon', 'MeleeWeapon':'melee', 'BallisticAmmoProvider':'ammo',
- 'AmmoCounter':'ammo', 'Cartridge':'ammo', 'Projectile':'ammo', 'ThrownItem':'grenade', 'Explosion':'explosive',
- 'Explosive':'explosive', 'Storage':'storage', 'StorageFill':'storage', 'ItemSlots':'equipment', 'HandheldLight':'tool',
- 'MedicalScanner':'medical', 'Medkit':'medical', 'Implant':'implant', 'Shield':'shield', 'Battery':'equipment',
- 'Item':'equipment', 'Stack':'equipment', 'ArmorComponent':'armor', 'InventorySlots':'equipment'
-}
+# Отбор предметов выполняется отдельно от поиска файлов. Каталог YAML или
+# один компонент Item сами по себе не подтверждают принадлежность прототипа
+# к экипировке. Проверяем явные игровые компоненты после разрешения наследования.
+PORTABLE_COMPONENTS = frozenset({'Item', 'Clothing', 'Implant', 'SubdermalImplant'})
+NON_ITEM_COMPONENTS = frozenset({'MobState', 'Body', 'MapGrid', 'StationData'})
+PROTECTION_COMPONENTS = frozenset({
+    'Armor', 'ArmorComponent', 'PressureProtection', 'TemperatureProtection',
+    'FireProtection', 'RadiationProtection', 'GasMask', 'BreathMask',
+    'EyeProtection', 'FlashProtection', 'WeldingMask', 'Reflect',
+})
+FUNCTIONAL_CATEGORIES = (
+    ('implant', frozenset({'Implant', 'SubdermalImplant'})),
+    ('shield', frozenset({'Shield', 'Blocking'})),
+    ('medical', frozenset({'MedicalScanner', 'HealthAnalyzer', 'Healing', 'Medkit',
+                            'Injector', 'Hypospray', 'Syringe', 'Defibrillator'})),
+    ('weapon', frozenset({'Gun'})),
+    ('ammo', frozenset({'BallisticAmmoProvider', 'Cartridge', 'MagazineAmmoProvider',
+                         'SpeedLoader', 'AmmoCounter'})),
+    ('grenade', frozenset({'Grenade'})),
+    ('explosive', frozenset({'Explosive'})),
+    ('melee', frozenset({'MeleeWeapon'})),
+    ('tool', frozenset({'Tool', 'HandheldLight', 'Welder', 'Multitool'})),
+    ('equipment', frozenset({'Handcuff', 'Radio', 'RadioMicrophone', 'RadioSpeaker',
+                             'Headset', 'NightVision', 'ThermalVision', 'GasTank',
+                             'Jetpack', 'ItemMapper', 'Geiger', 'GPS', 'HandheldGPS'})),
+    ('storage', frozenset({'Storage', 'StorageFill'})),
+)
+
+
+def armor_category(slots):
+    # Используем метаданные слотов, а не предположения по названию.
+    normalized = {str(slot).casefold().replace('_', '').replace(' ', '') for slot in slots}
+    for names, category in (
+        ({'head'}, 'armor_head'), ({'eyes', 'eye'}, 'armor_eyes'),
+        ({'mask'}, 'armor_mask'), ({'neck'}, 'armor_neck'),
+        ({'back'}, 'armor_back'), ({'belt', 'waist'}, 'armor_belt'),
+        ({'gloves', 'hands'}, 'armor_gloves'), ({'feet', 'shoes'}, 'armor_shoes'),
+        ({'outerclothing', 'outer'}, 'armor_outer'),
+        ({'innerclothing', 'jumpsuit', 'uniform'}, 'armor_clothing'),
+        ({'chest', 'torso', 'body'}, 'armor_chest'),
+    ):
+        if normalized & names:
+            return category
+    return 'armor_other'
+
+
+def equipment_category(row):
+    components = set(row.get('components') or {})
+    if row.get('_abstract'):
+        return None, 'abstract'
+    if components & NON_ITEM_COMPONENTS:
+        return None, 'non_item_entity'
+    if not components & PORTABLE_COMPONENTS:
+        return None, 'no_portable_component'
+    # Снаряды, визуальные эффекты и установленные объекты не становятся экипировкой
+    # только из-за расположения файла. Общие компоненты Item/Stack и
+    # декоративная одежда также недостаточны для отбора.
+    if 'Projectile' in components and not components & {'Cartridge', 'BallisticAmmoProvider'}:
+        return None, 'projectile_entity'
+    if 'Clothing' in components and components & PROTECTION_COMPONENTS:
+        return armor_category(row.get('slots') or []), 'protective_clothing'
+    for category, evidence in FUNCTIONAL_CATEGORIES:
+        if components & evidence:
+            # MeleeWeapon встречается и у бытовых инструментов. Проверяем
+            # конкретную игровую область для этого общего компонента; не определяем
+            # назначение только по имени предмета. Явные функциональные компоненты
+            # могут подтвердить пригодность предмета при последующих проверках.
+            if category == 'melee':
+                path = str(row.get('source_file') or '').casefold().split('/')
+                if not any(part in {'weapons', 'weapon', 'melee', 'swords', 'combat'} for part in path):
+                    continue
+            return category, 'functional_component'
+    return None, 'no_confirmed_equipment_role'
+
+
+def select_equipment(rows):
+    """Сохраняем конкретные предметы, базовые записи нужны только для наследования."""
+    selected, excluded = [], {}
+    for row in resolve_inheritance(rows):
+        category, reason = equipment_category(row)
+        if category is None:
+            excluded[reason] = excluded.get(reason, 0) + 1
+            continue
+        row['category'] = category
+        row.pop('_abstract', None)
+        row.pop('_remove_components', None)
+        selected.append(row)
+    return selected, dict(sorted(excluded.items()))
+
 
 def get_json(url, cache_path=None, headers=None):
     if cache_path and cache_path.exists():
         try: return json.loads(cache_path.read_text(encoding='utf-8'))
         except Exception: pass
-    req = urllib.request.Request(url, headers={'User-Agent':'SS14-Tactical-DB/1.0', 'Accept':'application/vnd.github+json', **(headers or {})})
-    with urllib.request.urlopen(req, timeout=45) as response: raw = response.read()
+    request_headers = {'User-Agent': 'SS14-Tactical-DB/1.0', 'Accept': 'application/vnd.github+json', **(headers or {})}
+    # Токен используется только для API GitHub, не для загрузки исходных YAML.
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == 'https' and parsed.netloc == 'api.github.com':
+        token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+        if token:
+            request_headers['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(url, headers=request_headers)
+    try:
+        with urllib.request.urlopen(req, timeout=45) as response:
+            raw = response.read()
+    except urllib.error.HTTPError as exc:
+        message = f'GitHub API HTTP {exc.code}: {exc.reason}'
+        if exc.headers and exc.headers.get('X-RateLimit-Remaining') == '0':
+            message += '; исчерпан лимит API. Повторите после сброса лимита или задайте GH_TOKEN.'
+        elif exc.code == 429:
+            message += '; превышена частота запросов. Повторите позднее.'
+        raise RuntimeError(message) from exc
     if cache_path:
         cache_path.parent.mkdir(parents=True, exist_ok=True); cache_path.write_bytes(raw)
     return json.loads(raw.decode('utf-8'))
@@ -49,7 +146,7 @@ def get_json(url, cache_path=None, headers=None):
 def blob_sha(raw):
     return hashlib.sha1(f'blob {len(raw)}\0'.encode('ascii') + raw).hexdigest()
 
-def get_text(url, cache_path, expected_sha):
+def get_text(url, cache_path, expected_sha, legacy_path=None):
     if cache_path.exists():
         try:
             raw = cache_path.read_bytes()
@@ -57,14 +154,24 @@ def get_text(url, cache_path, expected_sha):
                 return raw.decode('utf-8')
         except (OSError, UnicodeError):
             pass
-    req = urllib.request.Request(url, headers={'User-Agent':'SS14-Tactical-DB/1.0'})
-    with urllib.request.urlopen(req, timeout=45) as response:
-        raw = response.read()
+    # Старые файлы кэша одного форка также можно использовать после проверки SHA.
+    raw = None
+    if legacy_path is not None and legacy_path.is_file():
+        try:
+            candidate = legacy_path.read_bytes()
+            if blob_sha(candidate) == expected_sha:
+                raw = candidate
+        except OSError:
+            pass
+    if raw is None:
+        req = urllib.request.Request(url, headers={'User-Agent':'SS14-Tactical-DB/1.0'})
+        with urllib.request.urlopen(req, timeout=45) as response:
+            raw = response.read()
     if blob_sha(raw) != expected_sha:
         raise ValueError('YAML blob changed during scan; retry with a fresh tree')
     text = raw.decode('utf-8')
     cache_path.parent.mkdir(parents=True, exist_ok=True)
-    # Atomic write: concurrent scans never see a partly-written YAML cache.
+    # Атомарная запись защищает параллельные проверки от неполного файла кэша YAML.
     with tempfile.NamedTemporaryFile(dir=cache_path.parent, delete=False) as handle:
         temp_path = Path(handle.name)
         handle.write(raw)
@@ -75,7 +182,7 @@ def get_text(url, cache_path, expected_sha):
     return text
 
 def fork_registry():
-    """Read the same PHP registry that the Laravel chemistry sync uses."""
+    """Читаем тот же PHP-реестр источников, который использует импорт химии Laravel."""
     php = os.environ.get('SS14_PHP', 'php')
     config_path = ROOT / 'config' / 'game_sources.php'
     code = '$config = require $argv[1]; echo json_encode($config, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);'
@@ -91,7 +198,7 @@ def relevant_path(path):
     if not path.startswith('Resources/Prototypes/') or not path.lower().endswith(('.yml', '.yaml')):
         return False
     lower = path.lower()
-    # Keep likely equipment domains and shared base prototypes needed for labels.
+    # Оставляем подходящие области экипировки и общие базовые прототипы.
     if '/entities/' not in lower:
         return False
     if KEYWORDS.search(lower): return True
@@ -105,26 +212,13 @@ def flatten_components(value):
     elif isinstance(value, dict):
         yield value
 
-def infer_category(path, components):
-    text = path.lower() + ' ' + ' '.join(str(c.get('_type') or c.get('type') or '') for c in components).lower()
-    checks = [
-      ('grenade','grenade'),('explosive','explosive'),('ordnance','explosive'),('ammunition','ammo'),('ammo','ammo'),('cartridge','ammo'),('magazine','ammo'),
-      ('gun','weapon'),('weapon','weapon'),('rifle','weapon'),('pistol','weapon'),('melee','melee'),('sword','melee'),('clothing','armor'),('armor','armor'),('armour','armor'),('helmet','armor'),('hardsuit','armor'),('shield','shield'),('implant','implant'),('medical','medical'),('medkit','medical'),('backpack','storage'),('belt','storage'),('storage','storage'),('tool','tool'),('security','equipment'),('equipment','equipment'),('weapon','weapon')]
-    for needle, category in checks:
-        if needle in text: return category
-    component_types = {str(c.get('_type') or c.get('type') or '') for c in components}
-    for comp, category in COMPONENT_HINTS.items():
-        if comp in component_types: return category
-    return 'equipment'
-
 def extract_proto(proto, fork_id, fork_name):
     if not isinstance(proto, dict) or proto.get('type') != 'entity' or not isinstance(proto.get('id'), str): return None
     proto_id = proto['id'].strip()
     if not proto_id: return None
     path = str(proto.get('_source_file',''))
     components = list(flatten_components(proto.get('components', [])))
-    # Only keep records which look like a tangible item/equipment prototype.
-    category = infer_category(path, components)
+    # Сохраняем кандидатов, включая абстрактных родителей, до разрешения наследования.
     parent = proto.get('parent', [])
     if isinstance(parent, str): parent = [parent]
     if not isinstance(parent, list): parent = []
@@ -136,9 +230,9 @@ def extract_proto(proto, fork_id, fork_name):
     tags = []
     for comp in components:
         ctype = str(comp.get('_type') or comp.get('type') or '')
-        # A small normalized summary for fast filtering/comparison; preserve full raw data too.
-        # Keep every component, not just a short allow-list: future/unfamiliar fork
-        # components are still available to the universal human-readable presenter.
+        # Нормализованное представление ускоряет фильтрацию и сравнение, исходные данные сохраняются.
+        # Сохраняем все компоненты, а не только ограниченный список: новые компоненты форков
+        # остаются доступны универсальному представлению характеристик.
         if ctype:
             component_map[ctype] = comp
         if ctype == 'Sprite' and isinstance(comp.get('sprite'), str): sprite = comp.get('sprite')
@@ -149,63 +243,89 @@ def extract_proto(proto, fork_id, fork_name):
         if ctype == 'Tag':
             tv = comp.get('tags', [])
             if isinstance(tv, list): tags.extend(str(t) for t in tv)
-    # Split armor/clothing into player-facing equipment slots instead of one giant category.
-    if category == 'armor':
-        slot_text = ' '.join(slots).lower()
-        id_text = (proto_id + ' ' + name + ' ' + path).lower()
-        slot_rules = [
-            (('head', 'helmet', 'голов'), 'armor_head'),
-            (('eyes', 'eye', 'очки', 'глаз'), 'armor_eyes'),
-            (('mask', 'маск'), 'armor_mask'),
-            (('neck', 'шея'), 'armor_neck'),
-            (('back', 'спина', 'рюкзак'), 'armor_back'),
-            (('belt', 'waist', 'пояс', 'разгруз'), 'armor_belt'),
-            (('gloves', 'hands', 'перчат'), 'armor_gloves'),
-            (('feet', 'shoes', 'обув'), 'armor_shoes'),
-            (('outerclothing', 'outer clothing', 'outer', 'пальто', 'куртк'), 'armor_outer'),
-            (('jumpsuit', 'innerclothing', 'inner clothing', 'комбинезон', 'uniform', 'нагруд'), 'armor_clothing'),
-            (('chest', 'torso', 'body', 'бронежилет', 'нагрудник'), 'armor_chest'),
-        ]
-        combined = slot_text + ' ' + id_text
-        chosen = None
-        # Prefer explicit clothing slot identifiers, then common prototype/name hints.
-        for needles, subcategory in slot_rules:
-            if any(needle in slot_text for needle in needles):
-                chosen = subcategory
-                break
-        if chosen is None:
-            for needles, subcategory in slot_rules:
-                if any(needle in id_text for needle in needles):
-                    chosen = subcategory
-                    break
-        category = chosen or 'armor_other'
-    # Ignore generic non-item entity prototypes unless they have item/clothing/weapon traits.
-    itemish = any(str(c.get('_type') or c.get('type') or '') in {'Item','Clothing','Gun','MeleeWeapon','Stack','Storage','BallisticAmmoProvider','Cartridge','Projectile','ThrownItem','ItemSlots','Armor','Shield','Implant'} for c in components)
-    if not itemish and category == 'equipment' and not KEYWORDS.search(proto_id + ' ' + name): return None
     return {
       'source_fork': fork_id, 'source_name': fork_name, 'prototype_id': proto_id,
       'name': name[:255], 'description': desc[:5000] if desc else None,
-      'category': category, 'prototype_type': proto.get('type','entity'),
+      'category': 'equipment', 'prototype_type': proto.get('type','entity'),
+      '_abstract': proto.get('abstract') is True,
+      '_remove_components': proto.get('removeComponents', []),
       'parent_ids': [str(p) for p in parent if isinstance(p, (str,int))],
       'sprite_path': sprite, 'slots': sorted(set(slots)), 'tags': sorted(set(tags)),
       'components': component_map, 'source_file': path,
       'source_url': None
     }
 
-def fetch_fork(fork_id, conf, max_files=0):
+def prototype_blobs(repo, branch):
+    """Получаем только дерево игровых прототипов, не всё дерево репозитория."""
+    ref = urllib.parse.quote(branch, safe='')
+    resources = get_json(f'https://api.github.com/repos/{repo}/contents/Resources?ref={ref}')
+    if not isinstance(resources, list):
+        raise ValueError('GitHub не вернул список Resources')
+    prototype = next((entry for entry in resources if isinstance(entry, dict)
+                      and entry.get('name') == 'Prototypes' and entry.get('type') == 'dir'), None)
+    if not prototype:
+        raise ValueError('В указанной ветке не найден каталог Resources/Prototypes')
+    sha = prototype.get('sha')
+    if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
+        raise ValueError('GitHub не вернул SHA дерева Resources/Prototypes')
+    # При переносе репозитория API перенаправляет запрос. Берём актуальное имя
+    # из официального URL каталога; исходное имя остаётся в отчёте для --resume.
+    actual_repo = repo
+    location = urllib.parse.urlsplit(prototype.get('url') or '')
+    match = re.fullmatch(r'/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/contents/Resources/Prototypes', location.path)
+    if location.scheme == 'https' and location.netloc == 'api.github.com' and match:
+        actual_repo = match.group(1)
+    base = f'https://api.github.com/repos/{actual_repo}/git/trees/'
+    blobs = {}
+
+    def collect(entries, prefix):
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get('path'), str):
+                raise ValueError('Некорректная запись дерева GitHub')
+            path = prefix + entry['path']
+            if entry.get('type') == 'blob' and relevant_path(path):
+                blobs[path] = entry.get('sha')
+
+    # Обычно хватает двух запросов API на форк. Если даже дерево прототипов
+    # обрезано, разбиваем его на поддеревья; неполные ответы не используются.
+    pending = [(sha, 'Resources/Prototypes/')]
+    while pending:
+        identity, prefix = pending.pop()
+        tree = get_json(base + identity + '?recursive=1')
+        if not isinstance(tree, dict) or not isinstance(tree.get('tree'), list):
+            raise ValueError('GitHub не вернул дерево прототипов')
+        if tree.get('truncated') is not True:
+            collect(tree['tree'], prefix)
+            continue
+        print(f'  Разбиваем неполное поддерево: {prefix}', flush=True)
+        tree = get_json(base + identity)
+        if not isinstance(tree, dict) or tree.get('truncated') is True or not isinstance(tree.get('tree'), list):
+            raise ValueError('GitHub вернул неполное даже нерекурсивное дерево прототипов')
+        collect(tree['tree'], prefix)
+        for entry in reversed(tree['tree']):
+            if entry.get('type') != 'tree':
+                continue
+            child_sha = entry.get('sha')
+            if not isinstance(child_sha, str) or not re.fullmatch(r'[0-9a-f]{40}', child_sha):
+                raise ValueError('GitHub не вернул SHA поддерева прототипов')
+            pending.append((child_sha, prefix + entry['path'] + '/'))
+    if not blobs:
+        raise ValueError('В дереве Resources/Prototypes не найдено подходящих YAML-файлов')
+    return blobs, actual_repo
+
+
+def fetch_fork(fork_id, conf, max_files=0, workers=2):
     repo = conf.get('repo'); branch = conf.get('branch') or 'master'; fork_name = conf.get('name') or fork_id
-    if not repo: return [], {'fork':fork_id,'error':'missing repo'}
+    if not repo:
+        return [], {'fork':fork_id,'error':'Не указан репозиторий'}
     safe = re.sub(r'[^a-zA-Z0-9_.-]+','_', fork_id)
-    tree_url = f'https://api.github.com/repos/{repo}/git/trees/{urllib.parse.quote(branch, safe="")}?recursive=1'
     try:
-        # Refresh the tree every scan, cache YAML by the actual Git blob identity.
-        tree = get_json(tree_url)
-        if tree.get('truncated') is True or not isinstance(tree.get('tree'), list):
-            raise ValueError('GitHub returned an incomplete source tree')
-        blobs = {row['path']: row.get('sha') for row in tree['tree'] if row.get('type') == 'blob' and relevant_path(row.get('path',''))}
+        blobs, actual_repo = prototype_blobs(repo, branch)
         paths = sorted(blobs)
+        if actual_repo != repo:
+            print(f'  Репозиторий перенесён: {repo} -> {actual_repo}', flush=True)
     except Exception as exc:
-        return [], {'fork':fork_id,'error':f'tree: {exc}'}
+        return [], {'fork':fork_id,'name':fork_name,'repo':repo,'branch':branch,'error':f'Дерево прототипов: {exc}'}
     truncated = bool(max_files and len(paths) > max_files)
     if max_files: paths = paths[:max_files]
     out, failures = [], 0
@@ -213,35 +333,47 @@ def fetch_fork(fork_id, conf, max_files=0):
         sha = blobs[path]
         if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{40}', sha):
             raise ValueError('Missing Git blob identity')
-        local = CACHE / safe / f'{sha}.txt'
-        url = f'https://raw.githubusercontent.com/{repo}/{branch}/{path}'
-        return path, get_text(url, local, sha), url
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = {pool.submit(fetch_one,p):p for p in paths}
-        done = 0
-        for future in as_completed(futures):
-            done += 1
-            try:
-                path, content, url = future.result()
-                for doc in yaml.load_all(content, Loader=SS14Loader):
-                    docs = doc if isinstance(doc, list) else [doc]
-                    for proto in docs:
-                        if not isinstance(proto, dict): continue
-                        proto['_source_file'] = path
-                        row = extract_proto(proto, fork_id, fork_name)
-                        if row:
-                            row['source_url'] = url
-                            out.append(row)
-            except Exception as exc:
-                failures += 1
-                if failures <= 3: print(f'  WARN {fork_id}: {futures[future]}: {exc}', file=sys.stderr)
-            if done % 50 == 0: print(f'  {fork_name}: {done}/{len(paths)} files, {len(out)} item prototypes')
-    # De-duplicate same prototype id within a fork, keep last definition in stable path order.
+        # Одинаковые Git-блобы разных форков не скачиваем повторно.
+        local = CACHE / 'blobs' / f'{sha}.txt'
+        legacy = CACHE / safe / f'{sha}.txt'
+        url = f'https://raw.githubusercontent.com/{actual_repo}/{urllib.parse.quote(branch, safe="/")}/{urllib.parse.quote(path, safe="/")}'
+        return path, get_text(url, local, sha, legacy), url
+    # Не держим Future с содержимым всех YAML-файлов до конца обхода.
+    workers = max(1, min(8, workers))
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for start in range(0, len(paths), workers * 2):
+            batch = paths[start:start + workers * 2]
+            futures = {pool.submit(fetch_one, path): path for path in batch}
+            for future in as_completed(futures):
+                original_path = futures.pop(future)
+                done += 1
+                try:
+                    path, content, url = future.result()
+                    for doc in yaml.load_all(content, Loader=SS14Loader):
+                        docs = doc if isinstance(doc, list) else [doc]
+                        for proto in docs:
+                            if not isinstance(proto, dict): continue
+                            proto['_source_file'] = path
+                            row = extract_proto(proto, fork_id, fork_name)
+                            if row:
+                                row['source_url'] = url
+                                out.append(row)
+                except Exception as exc:
+                    failures += 1
+                    if failures <= 3: print(f'  WARN {fork_id}: {original_path}: {exc}', file=sys.stderr, flush=True)
+                if done % 25 == 0 or done == len(paths):
+                    print(f'  {fork_name}: {done}/{len(paths)} files, {len(out)} candidates', flush=True)
+    # Убираем повторные ID внутри форка, оставляя последнее определение в стабильном порядке путей.
     by_id = {}
     for row in sorted(out, key=lambda row: row['source_file']):
         by_id[row['prototype_id']] = row
-    result = resolve_inheritance(list(by_id.values()))
-    return result, {'fork':fork_id,'name':fork_name,'files':len(paths),'items':len(result),'failed_files':failures,'truncated':truncated}
+    unresolved_parents = {parent for row in by_id.values() for parent in row['parent_ids'] if parent not in by_id}
+    result, excluded = select_equipment(list(by_id.values()))
+    return result, {'fork':fork_id,'name':fork_name,'repo':repo,'branch':branch,'resolved_repo':actual_repo,'files':len(paths),'items':len(result),
+                    'candidates':len(by_id),'excluded':excluded,
+                    'unresolved_parent_count':len(unresolved_parents),
+                    'failed_files':failures,'truncated':truncated}
 
 def deep_merge(base, override):
     if not isinstance(base, dict) or not isinstance(override, dict): return override
@@ -251,7 +383,7 @@ def deep_merge(base, override):
     return merged
 
 def resolve_inheritance(rows):
-    """Resolve the prototype parent chain for the normalized component summary."""
+    """Разрешаем цепочку родителей для нормализованного описания компонентов."""
     by_id = {row['prototype_id']: row for row in rows}
     resolved, visiting = {}, set()
     def visit(proto_id, depth=0):
@@ -265,6 +397,12 @@ def resolve_inheritance(rows):
             parent = visit(parent_id, depth + 1)
             for component_type, component in parent.items():
                 effective[component_type] = deep_merge(effective.get(component_type, {}), component)
+        removed = row.get('_remove_components')
+        if isinstance(removed, list):
+            for entry in removed:
+                component_type = entry if isinstance(entry, str) else entry.get('type') if isinstance(entry, dict) else None
+                if isinstance(component_type, str):
+                    effective.pop(component_type, None)
         for component_type, component in (row.get('components') or {}).items():
             effective[component_type] = deep_merge(effective.get(component_type, {}), component)
         visiting.discard(proto_id)
@@ -272,7 +410,7 @@ def resolve_inheritance(rows):
         return effective
     for row in rows:
         row['components'] = visit(row['prototype_id'])
-        # Inherited clothing slots and sprites are useful for the build UI.
+        # Унаследованные слоты одежды и спрайты используются в конструкторе наборов.
         clothing = row['components'].get('Clothing', {})
         if not row.get('slots') and isinstance(clothing, dict):
             slots = clothing.get('slots', [])
@@ -285,28 +423,43 @@ def resolve_inheritance(rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--fork', default='all', help='fork id from config.py, or all')
-    parser.add_argument('--output', default=str(OUT))
-    parser.add_argument('--max-files-per-fork', type=int, default=0, help='debug/testing limit; 0 means all matching files')
+    parser.add_argument('--fork', required=True, help='ID одного форка из config/game_sources.php')
+    parser.add_argument('--output', required=True, help='Путь к JSON-выгрузке одного форка')
+    parser.add_argument('--max-files-per-fork', type=int, default=0, help='Ограничение для диагностики; 0 — все подходящие файлы')
+    parser.add_argument('--workers', type=int, choices=range(1, 9), default=2, help='Число параллельных загрузок YAML')
     args = parser.parse_args()
+    if args.fork == 'all':
+        parser.error('Для всех форков используйте php artisan equipment:sync --fork=all: он запускает отдельные процессы.')
+    if args.max_files_per_fork < 0:
+        parser.error('--max-files-per-fork должен быть неотрицательным')
     registry = fork_registry()
-    selected = registry if args.fork == 'all' else {args.fork: registry[args.fork]} if args.fork in registry else None
-    if not selected:
-        print(f'Unknown fork {args.fork}. Known: {", ".join(registry)}', file=sys.stderr); return 2
-    all_items, reports = [], []
-    print(f'Equipment scan: {len(selected)} fork(s). Cache: {CACHE}')
-    for fork_id, conf in selected.items():
-        print(f'[{fork_id}] {conf.get("repo")} @ {conf.get("branch","master")}')
-        items, report = fetch_fork(fork_id, conf, args.max_files_per_fork)
-        all_items.extend(items); reports.append(report)
-        print(f'  RESULT: {report.get("items",0)} prototypes')
-    # A stable output makes diffs/cache debugging manageable.
-    all_items.sort(key=lambda r: (r['source_fork'], r['category'], r['name'].casefold(), r['prototype_id']))
-    payload = {'schema_version':1,'generated_at':time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),'items':all_items,'reports':reports}
+    if args.fork not in registry:
+        parser.error(f'Неизвестный форк {args.fork}. Доступны: {", ".join(registry)}')
+    conf = registry[args.fork]
+    print(f'[{args.fork}] {conf.get("repo")} @ {conf.get("branch", "master")}; workers={args.workers}', flush=True)
+    items, report = fetch_fork(args.fork, conf, args.max_files_per_fork, args.workers)
+    if report.get('error'):
+        print(f'  ОШИБКА {args.fork}: {report["error"]}', file=sys.stderr, flush=True)
+    print(f'  RESULT: {report.get("items",0)} selected / {report.get("candidates",0)} candidates', flush=True)
+    if report.get('excluded'):
+        print('  EXCLUDED: ' + json.dumps(report['excluded'], sort_keys=True), flush=True)
+    if report.get('unresolved_parent_count'):
+        print(f'  Unresolved parent IDs: {report["unresolved_parent_count"]} (selection may be incomplete)', flush=True)
+    # Записываем JSON потоком, не создавая вторую большую строку в памяти.
+    items.sort(key=lambda r: (r['category'], r['name'].casefold(), r['prototype_id']))
+    payload = {'schema_version':1,'selection_profile':'functional_equipment_v1','generated_at':time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),'items':items,'reports':[report]}
     target = Path(args.output); target.parent.mkdir(parents=True, exist_ok=True)
-    temp = target.with_suffix(target.suffix+'.tmp'); temp.write_text(json.dumps(payload, ensure_ascii=False, separators=(',',':')), encoding='utf-8'); temp.replace(target)
-    print(f'Wrote {len(all_items)} item prototypes to {target}')
-    return 0 if all_items else 1
+    temp = target.with_suffix(target.suffix+'.tmp')
+    try:
+        with temp.open('w', encoding='utf-8') as handle:
+            json.dump(payload, handle, ensure_ascii=False, separators=(',',':'))
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    print(f'Wrote {len(items)} item prototypes to {target}', flush=True)
+    # Нулевой результат допустим только после успешного чтения файлов.
+    # Окончательная проверка отчёта, включая частичные выгрузки, выполняется в PHP.
+    return 0 if not report.get('error') and report.get('files', 0) > 0 else 1
 
 if __name__ == '__main__':
     raise SystemExit(main())

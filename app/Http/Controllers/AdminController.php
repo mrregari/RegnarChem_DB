@@ -41,14 +41,14 @@ class AdminController extends Controller
 
     public function approveLoadout(EquipmentLoadout $loadout): RedirectResponse
     {
-        $loadout->update(['status' => 'published']);
+        abort_unless(EquipmentLoadout::whereKey($loadout->id)->where('status', 'draft')->update(['status' => 'published']) === 1, 409, 'Запись уже обработана.');
 
         return back()->with('success', 'Билд опубликован.');
     }
 
     public function rejectLoadout(EquipmentLoadout $loadout): RedirectResponse
     {
-        $loadout->update(['status' => 'rejected']);
+        abort_unless(EquipmentLoadout::whereKey($loadout->id)->where('status', 'draft')->update(['status' => 'rejected']) === 1, 409, 'Запись уже обработана.');
 
         return back()->with('success', 'Билд отклонён.');
     }

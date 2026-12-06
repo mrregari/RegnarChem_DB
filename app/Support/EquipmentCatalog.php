@@ -5,7 +5,7 @@ namespace App\Support;
 use App\Models\EquipmentItem;
 use Illuminate\Database\Eloquent\Builder;
 
-/** Shared equipment visibility for search, counts and loadout validation. */
+/** Общие правила видимости экипировки для поиска, счётчиков и проверки наборов. */
 final class EquipmentCatalog
 {
     public static function forks(?string $source, array $registry): ?array
@@ -30,7 +30,7 @@ final class EquipmentCatalog
 
     public static function pattern(string $term): string
     {
-        // Explicit ESCAPE works across SQLite, PostgreSQL and MySQL.
+        // Явный ESCAPE одинаково обрабатывает спецсимволы в SQLite, PostgreSQL и MySQL.
         return '%'.str_replace(['!', '%', '_'], ['!!', '!%', '!_'], trim($term)).'%';
     }
 
@@ -47,7 +47,7 @@ final class EquipmentCatalog
             });
         }
         if ($category === 'armor') {
-            // Legacy builder uses the parent category, while imports split it into slots.
+            // Конструктор использует общую категорию, а импорт разделяет её по слотам.
             $query->where(fn ($q) => $q->where('category', 'armor')->orWhereRaw("category LIKE ? ESCAPE '!'", ['armor!_%']));
         } elseif ($category !== '') {
             $query->where('category', $category);

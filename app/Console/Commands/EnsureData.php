@@ -60,7 +60,8 @@ class EnsureData extends Command
         $command = $dataset === 'equipment' ? 'equipment:sync' : 'chemistry:sync';
         $file = DataFreshness::dataFile($dataset);
 
-        if ($state === 'missing' && is_file($file)) {
+        // Для экипировки используем отдельные JSON; большой старый файл не читаем автоматически.
+        if ($dataset !== 'equipment' && $state === 'missing' && is_file($file)) {
             $this->line('Импорт готового файла '.basename($file).' (без Python)…');
             if (Artisan::call($command, ['--file' => $file], $this->output) === self::SUCCESS
                 && DataFreshness::status($dataset)['state'] === 'fresh') {
@@ -69,11 +70,15 @@ class EnsureData extends Command
         }
 
         $this->line('Запуск экстрактора Python…');
-        if (Artisan::call($command, [], $this->output) === self::SUCCESS) {
+        $options = $dataset === 'equipment' && !$this->option('force') ? ['--resume' => true] : [];
+        if (Artisan::call($command, $options, $this->output) === self::SUCCESS) {
             return true;
         }
         $had = DataFreshness::status($dataset)['rows'] > 0;
-        DataFreshness::markFailure($dataset, 'Экстрактор не отработал (нет Python/интернета или ошибка сканирования).'.($had ? ' Остаются прежние данные.' : ''));
+        // Последовательный импорт уже записывает список неудачных форков.
+        if ($dataset !== 'equipment' || !DataFreshness::status($dataset)['failed_recently']) {
+            DataFreshness::markFailure($dataset, 'Экстрактор не отработал (нет Python/интернета или ошибка сканирования).'.($had ? ' Остаются прежние данные.' : ''));
+        }
         $this->error("[{$dataset}] не удалось обновить. Повтор через ".config('extractors.retry_after_minutes').' мин.');
 
         return false;

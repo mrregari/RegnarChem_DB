@@ -8,7 +8,7 @@ use App\Support\ForkContext;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
-/** Builds an SS14 chemistry production plan from published fork recipes. */
+/** Строит игровой план синтеза SS14 по опубликованным рецептам выбранного форка. */
 final class MixturePlanner
 {
     private const MAX_DEPTH = 18;
@@ -146,7 +146,7 @@ final class MixturePlanner
             foreach ((array) data_get($recipe->extra_data, 'catalysts', []) as $catalystId => $catalystAmount) {
                 $catalyst = $byId->get((int) $catalystId);
                 if (! $catalyst || (float) $catalystAmount <= 0) { $valid = false; break; }
-                // SS14 catalysts are required to be present but are not consumed or scaled with product volume.
+                // Игровые катализаторы должны присутствовать, но не расходуются и не масштабируются с объёмом продукта.
                 $catalystNode = $this->expand($catalyst, (float) $catalystAmount, $stack, $depth + 1, $byId);
                 $catalysts[] = $catalystNode;
                 $score += $this->score($catalystNode);

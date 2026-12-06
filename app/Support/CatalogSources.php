@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 
-/** One source directory for the selector, source validation and botany catalog. */
+/** Общий справочник источников для переключателя, проверки выбора и каталога ботаники. */
 final class CatalogSources
 {
     public static function botany(Builder $query): Builder
@@ -23,7 +23,7 @@ final class CatalogSources
         });
     }
 
-    /** Counts of records owned by each source, not inherited totals. */
+    /** Число собственных записей каждого источника без унаследованных записей. */
     public static function directory(string $context): Collection
     {
         $table = $context === 'equipment' ? 'equipment_items' : 'reagents';
@@ -39,7 +39,7 @@ final class CatalogSources
                 ->selectRaw('source_fork, COUNT(*) AS total')->groupBy('source_fork')->pluck('total', 'source_fork')
             : collect();
         $registry = config('game_sources', []);
-        // A fork can have inherited botanical entries even if it owns none.
+        // Форк может иметь унаследованные записи ботаники без собственных записей.
         $inheritedSources = $context === 'botany' && Schema::hasTable('reagents')
             ? Reagent::query()->where('status', 'published')->whereNotNull('source_fork')->distinct()->pluck('source_fork')
             : collect();
