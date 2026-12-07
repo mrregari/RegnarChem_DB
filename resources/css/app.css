@@ -498,3 +498,11 @@ input[type="range"] { accent-color: var(--green); }
   .brand { font-size: 12px; }
   .nav-links { gap: 13px; }
 }
+
+
+/*Быстрые правки*/
+.admin-section__summary { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; }
+
+.admin-section__summary strong { grid-column: 1; justify-self: start; }
+
+.admin-section__summary .tag { grid-column: 2; justify-self: center; }
