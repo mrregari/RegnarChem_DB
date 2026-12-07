@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">РЕДАКТИРОВАНИЕ // НАБОР СНАРЯЖЕНИЯ</div>
-    <h1>Изменить набор_</h1>
+    <h1>Изменить набор</h1>
     <p class="lead">Изменяй сведения и состав набора. Правки владельца отправляют опубликованный набор на повторную модерацию.</p>
 </section>
 <form class="panel form-panel" action="{{ route('my.loadouts.update', $loadout->id) }}" method="POST">

@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">[07] // REACTION GRAPH</div>
-    <h1>Деревья синтеза<span class="accent">_</span></h1>
+    <h1>Деревья синтеза<span class="accent"></span></h1>
     <p class="lead">Игровые цепочки SS14: до пяти уровней зависимостей и 250 узлов. Повторяющиеся компоненты показаны в каждой ветви; циклы не разворачиваются бесконечно.</p>
 </section>
 <form method="GET" action="{{ route('tools.trees') }}" class="panel form-panel">

@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">[10] // CHEMICAL FIELD GUIDE</div>
-    <h1>Антагонист<span class="accent">_</span></h1>
+    <h1>Антагонист<span class="accent"></span></h1>
     <p class="lead">Каталог токсинов и реагентов, которые могут быть полезны в тактических сценариях. Список ограничен выбранным форком.</p>
 </section>
 <div class="grid">

@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero">
     <div class="eyebrow">[04] // ARMORY DATABASE</div>
-    <h1>Каталог экипировки_</h1>
+    <h1>Каталог экипировки</h1>
     <p class="lead">Предметы извлекаются из YAML-прототипов выбранного игрового форка. В карточках доступны Prototype ID, исходный файл и унаследованные компоненты, которые удалось разрешить.</p>
     <div class="stats-row">
         <span class="tag">{{ number_format($totalItems) }} прототипов в выбранном форке</span>

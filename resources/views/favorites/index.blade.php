@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero">
     <div class="eyebrow">ЛИЧНЫЙ АРХИВ</div>
-    <h1>Избранное_</h1>
+    <h1>Избранное</h1>
     <p class="lead">Сохранённые химикаты, билды и рецепты взрывчатки.</p>
 </section>
 <div class="section-heading">

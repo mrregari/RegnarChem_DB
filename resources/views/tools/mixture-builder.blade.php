@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">[08] // SS14 CHEMISTRY PLANNER</div>
-    <h1>Сборщик смесей<span class="accent">_</span></h1>
+    <h1>Сборщик смесей<span class="accent"></span></h1>
     <p class="lead">Задай состав и пропорции целевой смеси. Сервер построит цепочку реакций по опубликованным рецептам выбранного форка SS14 и рассчитает исходные реагенты для заданного объёма.</p>
 </section>
 <section class="panel mixture-builder" id="mixture-builder" data-plan-url="{{ route('tools.mixture.plan') }}">

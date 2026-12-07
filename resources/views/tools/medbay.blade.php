@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">[06] // MEDICAL ANALYSIS</div>
-    <h1>What Heals?<span class="accent">_</span></h1>
+    <h1>What Heals?<span class="accent"></span></h1>
     <p class="lead">Найди лекарства и реагенты по названию, описанию или эффектам. Все результаты ограничены текущим форком.</p>
 </section>
 <form class="toolbar" method="GET">

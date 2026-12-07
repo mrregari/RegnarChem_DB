@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero">
     <div class="eyebrow">РЕГИСТРАЦИЯ // ДОСТУП</div>
-    <h1>Создать аккаунт_</h1>
+    <h1>Создать аккаунт</h1>
 </section>
 <form class="panel form-panel" method="POST" action="{{ route('register') }}">
     @csrf
