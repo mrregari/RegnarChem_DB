@@ -48,7 +48,7 @@
             <h3 class="item-name">{{ $reagent->name }} ↗</h3>
             @if($reagent->color)<div class="reagent-color-info" title="Цвет реагента {{ $reagent->color }}"><span class="reagent-color-swatch" style="--reagent-color: {{ preg_match('/^#[0-9a-fA-F]{6}$/', $reagent->color) ? $reagent->color : '#777777' }}"></span><span><strong>Цвет:</strong> {{ \App\Support\GameDataPresenter::colorName($reagent->color) ?? 'не определён' }} <code>{{ $reagent->color }}</code></span></div>@endif
             @if($reagent->source_fork)<small class="source-label"><span class="source-dot"></span>{{ $sources->firstWhere('key', $reagent->source_fork)['label'] ?? $reagent->source_fork }} @if($reagent->source_fork === 'vanilla' && $selectedSource && $selectedSource !== 'vanilla') · исходная запись @elseif($selectedSource && $reagent->source_fork === $selectedSource) · собственная запись @endif @if($reagent->upstream_id) · {{ $reagent->upstream_id }} @endif</small>@endif
-            @include('reagents.partials.fork-changes', ['changes' => \App\Support\ReagentCatalog::forkChanges($reagent, $reactionIndex, $selectedSource), 'compact' => true])
+            <!-- @include('reagents.partials.fork-changes', ['changes' => \App\Support\ReagentCatalog::forkChanges($reagent, $reactionIndex, $selectedSource), 'compact' => true]) -->
             <p>{{ Str::limit($reagent->description, 115) }}</p>
             <p class="muted">{{ implode(' · ', \App\Support\ReagentClassifier::classify($reagent)) }}</p>
             @php($fx = \App\Support\ReagentEffectPresenter::forReagent($reagent))
