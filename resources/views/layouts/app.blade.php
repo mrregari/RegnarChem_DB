@@ -11,7 +11,10 @@
 <body>
     <header class="site-header">
         <nav class="shell navigation" aria-label="Основная навигация">
-            <a class="brand" href="{{ route('home') }}"><span class="brand-mark">💠</span> <span class="brand-light">Regnar Co.</span></a>
+            <a class="brand" href="{{ route('home') }}">
+                <span class="brand-mark"><img src="{{ asset('logo.png') }}" alt="Regnar Co." ></span>
+                <span class="brand-light">Regnar Co.</span>
+            </a>
             <div class="nav-links">
                 <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a>
                 <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a>
@@ -25,14 +28,19 @@
                 <a href="{{ route('tools.mixture') }}" @if(request()->routeIs('tools.mixture')) aria-current="page" @endif>Сборщик смесей</a>
                 <a href="{{ route('tools.ordnance') }}" @if(request()->routeIs('tools.ordnance')) aria-current="page" @endif>Взрывчатка</a>
                 @auth
-                    @if(in_array(auth()->user()->role, ['user', 'admin'], true)) <a href="{{ route('favorites.index') }}">Избранное</a> <a href="{{ route('my.index') }}">Мои записи</a> @endif
+                    @if(in_array(auth()->user()->role, ['user', 'admin'], true))
+                        <a href="{{ route('favorites.index') }}">Избранное</a> <a href="{{ route('my.index') }}">Мои записи</a>
+                    @endif
                     @if(auth()->user()->isAdmin()) <a href="{{ route('admin.index') }}">Модерация</a> @endif
                 @endauth
             </div>
             <div class="nav-account">
                 @auth
                     <span class="account-name">{{ auth()->user()->name }}</span>
-                    <form method="POST" action="{{ route('logout') }}">@csrf <button class="link-button" type="submit">Выход ↗</button></form>
+                    <form method="POST" action="{{ route('logout') }}">
+                        @csrf
+                        <button class="link-button" type="submit">Выход ↗</button>
+                    </form>
                 @else
                     <a href="{{ route('login') }}">Вход</a>
                     <a class="button button-small" href="{{ route('register') }}">Регистрация</a>
@@ -41,10 +49,17 @@
         </nav>
     </header>
     <main class="shell main-content">
-        <div class="system-line"><span>● СИСТЕМА ОНЛАЙН</span><span>ДОСТУП // {{ auth()->user()?->role ?? 'guest' }}</span></div>
-        @if(!empty($dataNotice)) <div class="notice data-notice" role="status">⟳ {{ $dataNotice }}</div> @endif
+        <div class="system-line">
+            <span>● СИСТЕМА ОНЛАЙН</span>
+            <span>ДОСТУП // {{ auth()->user()?->role ?? 'guest' }}</span>
+        </div>
+        @if(!empty($dataNotice))
+            <div class="notice data-notice" role="status">⟳ {{ $dataNotice }}</div>
+        @endif
         @if(session('success')) <div class="notice" role="status">✓ {{ session('success') }}</div> @endif
-        @if($errors->any()) <div class="notice notice-error" role="alert">{{ $errors->first() }}</div> @endif
+        @if($errors->any())
+            <div class="notice notice-error" role="alert">{{ $errors->first() }}</div>
+        @endif
         <div class="app-layout">
             <section class="page-content">@yield('content')</section>
             @if(in_array(request()->route()?->getName(), [ 'home', 'reagents.index', 'reagents.show', 'reactions.index', 'reactions.create', 'tools.mixture', 'tools.trees', 'tools.botany', 'tools.medbay', 'loadouts.index', 'loadouts.show', 'loadouts.create', 'equipment-items.index', ], true))
@@ -54,7 +69,10 @@
                     <p class="sidebar-copy">
                         Фильтр отдельно для раздела: {{ $sourceContextLabel }}.
                     </p>
-                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">@csrf<input type="hidden" name="context" value="{{ $context }}"><input type="hidden" name="return_route" value="{{ request()->route()?->getName() }}">
+                    <form action="{{ route('source.update', [], false) }}" method="POST" class="source-picker">
+                        @csrf
+                        <input type="hidden" name="context" value="{{ $context }}">
+                        <input type="hidden" name="return_route" value="{{ request()->route()?->getName() }}">
                         <label for="source-select">Текущий источник</label>
                         <select id="source-select" name="source" onchange="this.form.submit()">
                             <option value="all" @selected(!$selectedSource)>Все форки / общий каталог</option>
@@ -69,7 +87,9 @@
                         <strong>{{ $selectedSourceLabel ?? 'Все игровые форки' }}</strong>
                         @if($selectedSource)
                             <span>{{ number_format($sources->firstWhere('key', $selectedSource)['count'] ?? 0) }} собственных записей</span>
-                            @if($context === 'chemistry')<span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} реакций</span>@endif
+                            @if($context === 'chemistry')
+                                <span>{{ number_format($sources->firstWhere('key', $selectedSource)['reactions'] ?? 0) }} реакций</span>
+                            @endif
                         @else
                             <span>Объединённая база</span>
                             <span>Общий поиск по источникам</span>
@@ -93,7 +113,9 @@
             @endif
         </div>
     </main>
-    <footer class="site-footer"><div class="shell">REGNAR CO. // ТАКТИЧЕСКАЯ БАЗА ДАННЫХ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div></footer>
+    <footer class="site-footer">
+        <div class="shell">REGNAR CO. // ТАКТИЧЕСКАЯ БАЗА ДАННЫХ <span>ДАННЫЕ ДЛЯ ОЗНАКОМЛЕНИЯ</span></div>
+    </footer>
     @stack('scripts')
 </body>
 </html>

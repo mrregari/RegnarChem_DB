@@ -15,7 +15,9 @@
         <span class="eyebrow">TARGET</span><h2>{{ $selected->name }}</h2>
         <span class="muted">Источник дерева: {{ (config('game_sources', [])[$treeSource]['name'] ?? ($treeSource ?: 'не указан')) }}</span>
     </div>
-    @if($recipeUnavailable)<div class="notice" role="status">Указанный рецепт недоступен для текущего выбора. Показан доступный вариант, если он найден.</div>@endif
+    @if($recipeUnavailable)
+        <div class="notice" role="status">Указанный рецепт недоступен для текущего выбора. Показан доступный вариант, если он найден.</div>
+    @endif
     @if(count($alternatives) > 1)
         <section class="panel form-panel">
             <h2>Варианты рецепта целевого реагента</h2>
@@ -25,7 +27,11 @@
                         @if($option['id'] === ($chosen['id'] ?? null))<strong>{{ $option['name'] }}</strong> · текущий
                         @else<a href="{{ route('tools.trees', ['reagent' => $selected->id, 'recipe' => $option['id']]) }}">{{ $option['name'] }} →</a>@endif
                         <span class="muted"> · {{ $option['source'] ?? 'источник не указан' }}</span>
-                        @if($option['state'] === 'modified')<span class="tag">ИЗМЕНЁН В ФОРКЕ</span>@elseif($option['state'] !== 'available')<span class="tag">НЕПОЛНЫЕ ДАННЫЕ</span>@endif
+                        @if($option['state'] === 'modified')
+                            <span class="tag">ИЗМЕНЁН В ФОРКЕ</span>
+                        @elseif($option['state'] !== 'available')
+                            <span class="tag">НЕПОЛНЫЕ ДАННЫЕ</span>
+                        @endif
                     </li>
                 @endforeach
             </ul>
@@ -49,6 +55,8 @@
             </div>
         @endforeach
     </div>
-    @if($truncated)<p class="notice" role="status">Достигнут предел количества узлов. Часть ветвей не показана.</p>@endif
+    @if($truncated)
+        <p class="notice" role="status">Достигнут предел количества узлов. Часть ветвей не показана.</p>
+    @endif
 @endif
 @endsection

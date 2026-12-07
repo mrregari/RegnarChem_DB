@@ -21,7 +21,8 @@
                         <span class="muted"> · {{ $item->user->name }}</span>
                     </div>
                     <div class="actions">
-                        <a href="{{ route('loadouts.show', $item) }}">Просмотр ↗</a> · <a href="{{ route('my.loadouts.edit', $item) }}">Изменить</a>
+                        <a href="{{ route('loadouts.show', $item) }}">Просмотр ↗</a> ·
+                        <a href="{{ route('my.loadouts.edit', $item) }}">Изменить</a>
                         <form method="POST" action="{{ route('admin.loadouts.approve', $item) }}">@csrf
                             <button class="button button-small" type="submit">Одобрить</button>
                         </form>
@@ -71,7 +72,9 @@
                     <div class="actions">
                         <span class="tag">★ {{ $recipe->ratings_count ? number_format((float) $recipe->ratings_avg_rating, 2, ',', ' ') : '—' }} ({{ $recipe->ratings_count }})</span>
                         <a href="{{ route('tools.ordnance', ['recipe' => $recipe->id]) }}">Открыть ↗</a>
-                        <form method="POST" action="{{ route('tools.ordnance.recipes.destroy', $recipe) }}" onsubmit="return confirm('Удалить этот общий рецепт?')">@csrf @method('DELETE')
+                        <form method="POST" action="{{ route('tools.ordnance.recipes.destroy', $recipe) }}" onsubmit="return confirm('Удалить этот общий рецепт?')">
+                            @csrf
+                            @method('DELETE')
                             <button class="button button-small button-danger" type="submit">Удалить</button>
                         </form>
                     </div>
@@ -108,11 +111,15 @@
             <tbody>
             @foreach($ordnanceReagents as $reagent)
                 <tr>
-                    <td><strong>{{ $reagent->name }}</strong><small class="muted admin-reagent-id">{{ $reagent->id }}</small></td>
+                    <td>
+                        <strong>{{ $reagent->name }}</strong>
+                        <small class="muted admin-reagent-id">{{ $reagent->id }}</small>
+                    </td>
                     <td>{{ number_format($reagent->selections) }}</td>
                     <td>{{ number_format($reagent->clicks) }}</td>
                     <td>
-                        <form method="POST" action="{{ route('admin.ordnance-reagents.priority', $reagent->id) }}" class="actions">@csrf
+                        <form method="POST" action="{{ route('admin.ordnance-reagents.priority', $reagent->id) }}" class="actions">
+                            @csrf
                             <input type="number" name="admin_priority" min="-1000" max="1000" value="{{ $reagent->admin_priority }}" aria-label="Приоритет {{ $reagent->name }}">
                             <button class="button button-small" type="submit">Сохранить</button>
                         </form>

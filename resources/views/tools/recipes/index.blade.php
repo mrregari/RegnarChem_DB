@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero ord-recipes__hero">
     <div class="eyebrow">[08.1] // USER RECIPE ARCHIVE</div>
-    <h1>Рецепты взрывчатки<span class="accent">_</span></h1>
+    <h1>Рецепты взрывчатки<span class="accent"></span></h1>
     <p class="muted">Каталог игровых составов Space Stories. Общие рецепты доступны всем; приватные видны только владельцу.</p>
     <div class="ord-module-actions">
         <a class="button button-outline" href="{{ route('tools.ordnance') }}">← Вернуться в калькулятор</a>
@@ -67,7 +67,9 @@
                 <small>{{ $recipe->ratings_count }} оценок</small>
             </div>
         </div>
-        @if($recipe->description)<p class="ord-recipe-card__description">{{ $recipe->description }}</p>@endif
+        @if($recipe->description)
+            <p class="ord-recipe-card__description">{{ $recipe->description }}</p>
+        @endif
         <div class="ord-recipe-card__stats">
             <span>Корпус: <b>{{ $casingNames[$payload['casing'] ?? ''] ?? ($payload['casing'] ?? '—') }}</b></span>
             <span>Реагентов: <b>{{ count($mix) }}</b></span>
@@ -86,7 +88,8 @@
                     <button class="button button-outline button-small" type="submit">{{ in_array($recipe->id, $favoriteIds, true) ? 'Убрать из избранного' : 'В избранное' }}</button>
                 </form>
                 @if(!$isOwner && $recipe->visibility === 'public')
-                    <form method="POST" action="{{ route('tools.ordnance.recipes.rate', $recipe) }}" class="ord-recipe-rate">@csrf
+                    <form method="POST" action="{{ route('tools.ordnance.recipes.rate', $recipe) }}" class="ord-recipe-rate">
+                        @csrf
                         <label>Оценить
                             <select name="rating" aria-label="Оценка от 1 до 5">
                                 @for($score = 5; $score >= 1; $score--)
@@ -98,7 +101,9 @@
                     </form>
                 @endif
                 @if($isOwner || auth()->user()->isAdmin())
-                    <form method="POST" action="{{ route('tools.ordnance.recipes.destroy', $recipe) }}" onsubmit="return confirm('Удалить рецепт без возможности восстановления?')">@csrf @method('DELETE')
+                    <form method="POST" action="{{ route('tools.ordnance.recipes.destroy', $recipe) }}" onsubmit="return confirm('Удалить рецепт без возможности восстановления?')">
+                        @csrf
+                        @method('DELETE')
                         <button class="button button-danger button-small" type="submit">Удалить</button>
                     </form>
                 @endif

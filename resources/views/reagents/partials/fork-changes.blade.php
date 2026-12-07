@@ -10,7 +10,9 @@
                 @if(isset($flags['reagent_blocked'])) <span class="tag">Реагент недоступен</span> @endif
             </p>
         @endforeach
-        @if(count($shownChanges) < count($changes))<small class="muted">Ещё {{ count($changes) - count($shownChanges) }} форков — в карточке</small>@endif
+        @if(count($shownChanges) < count($changes))
+            <small class="muted">Ещё {{ count($changes) - count($shownChanges) }} форков — в карточке</small>
+        @endif
         <small class="muted">Отметки из экспорта, не реконструкция изменённой версии.</small>
     </div>
 @endif

@@ -9,7 +9,9 @@
         @foreach($effectRows->take($effectLimit) as $effect)
             <span class="effect-chip effect-{{ in_array($effect['tone'] ?? '', ['good','bad','info','neutral'], true) ? $effect['tone'] : 'neutral' }} effect-k-{{ $effect['kind'] ?? 'misc' }}" title="{{ implode('; ', array_filter([$effect['text'] ?? $effect['raw'] ?? $effect['chip'], ...(array) ($effect['conditions'] ?? []), $effect['chance'] ?? null])) }}">{{ $effect['chip'] }}</span>
         @endforeach
-        @if($effectRows->count() > $effectLimit)<span class="muted">ещё {{ $effectRows->count() - $effectLimit }} — в карточке</span>@endif
+        @if($effectRows->count() > $effectLimit)
+            <span class="muted">ещё {{ $effectRows->count() - $effectLimit }} — в карточке</span>
+        @endif
     </div>
 @elseif(!empty($emptyMessage))
     <p class="muted">{{ $emptyMessage }}</p>
