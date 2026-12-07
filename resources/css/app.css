@@ -506,3 +506,5 @@ input[type="range"] { accent-color: var(--green); }
 .admin-section__summary strong { grid-column: 1; justify-self: start; }
 
 .admin-section__summary .tag { grid-column: 2; justify-self: center; }
+
+.admin-section__summary::after { justify-self: end; content: "+"; color: var(--green); font-size: 20px; line-height: 1; }
