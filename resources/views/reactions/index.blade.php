@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero">
     <div class="eyebrow">[02] // ХИМИЧЕСКИЙ КАЛЬКУЛЯТОР</div>
-    <h1>Каталог реакций<span class="accent">_</span></h1>
+    <h1>Каталог реакций<span class="accent"></span></h1>
     <p class="lead">Игровые рецепты Space Station 14. Выбранный источник: {{ $selectedSourceLabel ?? 'все форки' }}.</p>
 </section>
 <div class="section-heading"><h2>Параметры реакции</h2></div>
