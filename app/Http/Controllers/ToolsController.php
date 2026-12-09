@@ -6,10 +6,12 @@ use App\Support\ForkContext;
 use App\Support\CatalogSources;
 use App\Support\EquipmentCatalog;
 use App\Support\GameReactionGraph;
+use App\Support\ReagentEffectPresenter;
 
 use App\Models\Reaction;
 use App\Models\Reagent;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\View;
 
 class ToolsController extends Controller
@@ -44,16 +46,162 @@ class ToolsController extends Controller
 
     public function medbay(Request $request): View
     {
-        $q = trim((string) $request->query('q', ''));
-        $reagents = $this->baseReagents($request)->with('category')
-            ->where(function ($query) {
-                $query->whereHas('category', fn ($c) => $c->where('name', 'like', '%medicine%'))
-                    ->orWhere('effects', 'like', '%heal%')->orWhere('effects', 'like', '%brute%')
-                    ->orWhere('effects', 'like', '%burn%')->orWhere('effects', 'like', '%poison%');
-            })
-            ->when($q !== '', fn ($query) => $query->where(fn ($w) => $w->where('name', 'like', "%{$q}%")->orWhere('effects', 'like', "%{$q}%")))
-            ->orderBy('name')->paginate(24)->withQueryString();
-        return view('tools.medbay', compact('reagents', 'q'));
+        $data = $request->validate([
+            'damage' => ['nullable', 'string', 'max:80'],
+            'species' => ['nullable', 'string', 'max:80'],
+        ]);
+        $source = ForkContext::selected($request, 'chemistry');
+        $damage = trim((string) ($data['damage'] ?? ''));
+        $species = trim((string) ($data['species'] ?? ''));
+
+        $query = Reagent::query()->where('status', 'published')
+            ->visibleInFork($source)->with('category');
+        if ($source) {
+            $query->where(fn ($w) => $w->whereNull('fork_status->'.$source)
+                ->orWhere('fork_status->'.$source, '!=', 'blocked'));
+        }
+
+        $records = $query->orderBy('name')->orderBy('id')->get();
+        $rows = [];
+        $damageOptions = [];
+        $knownOrgans = [];
+
+        foreach ($records as $reagent) {
+            $effects = ReagentEffectPresenter::forReagent($reagent);
+            $heals = [];
+            foreach ($effects['sections'] as $section) {
+                foreach ($section['items'] as $item) {
+                    foreach ($item['details'] as $detail) {
+                        if (($detail['mode'] ?? null) !== 'Heals'
+                            || ! isset($detail['type']) || ! is_numeric($detail['amount'] ?? null)) {
+                            continue;
+                        }
+                        $type = (string) $detail['type'];
+                        $amount = (float) $detail['amount'];
+                        if (! isset($heals[$type])) {
+                            $heals[$type] = ['type' => $type, 'label' => (string) ($detail['label'] ?? $type), 'amount' => 0.0];
+                        }
+                        $heals[$type]['amount'] += $amount;
+                        $damageOptions[$type] = (string) ($detail['label'] ?? $type);
+                    }
+                }
+            }
+            if ($heals === []) {
+                continue;
+            }
+
+            $extra = is_array($reagent->extra_data) ? $reagent->extra_data : [];
+            $rate = is_numeric($extra['metabolismRate'] ?? null) && (float) $extra['metabolismRate'] > 0
+                ? (float) $extra['metabolismRate'] : 0.5;
+            $speciesEffects = is_array($extra['speciesEffects'] ?? null) ? $extra['speciesEffects'] : [];
+            foreach (array_keys($speciesEffects) as $organ) {
+                $knownOrgans[(string) $organ] = true;
+            }
+
+            foreach ($heals as &$heal) {
+                $heal['perUnit'] = $heal['amount'] / $rate;
+                // Экстрактор определяет metabolismRate как расход за цикл около 1 секунды.
+                $heal['perSecond'] = $heal['amount'];
+            }
+            unset($heal);
+
+            $rows[] = [
+                'reagent' => $reagent,
+                'heals' => $heals,
+                'efficiency' => array_sum(array_column($heals, 'perUnit')),
+                'rate' => $rate,
+                'overdose' => $extra['overdose'] ?? null,
+                'criticalOverdose' => $extra['criticalOverdose'] ?? null,
+                'accessibility' => $extra['accessibility'] ?? null,
+                'obtainSources' => $extra['obtainSources'] ?? [],
+                'speciesEffects' => $speciesEffects,
+                'sourceId' => (string) ($reagent->source_fork ?? ''),
+            ];
+        }
+
+        // Species physiology is cached from the same extractor JSON during chemistry:sync.
+        // Match only explicit organ identifiers; missing data is never treated as compatibility.
+        $physiology = \Illuminate\Support\Facades\Cache::get('medbay_species_physiology', []);
+        $speciesOrgans = [];
+        $collectOrgans = function ($node, string $speciesId) use (&$collectOrgans, &$speciesOrgans, $knownOrgans): void {
+            if (! is_array($node)) {
+                return;
+            }
+            foreach ($node as $key => $value) {
+                $key = (string) $key;
+                if (isset($knownOrgans[$key])) {
+                    $speciesOrgans[$speciesId][$key] = true;
+                }
+                if (is_string($value) && isset($knownOrgans[$value])) {
+                    $speciesOrgans[$speciesId][$value] = true;
+                } elseif (is_array($value)) {
+                    $collectOrgans($value, $speciesId);
+                }
+            }
+        };
+        if (is_array($physiology)) {
+            foreach ($physiology as $speciesId => $profile) {
+                if (is_array($profile)) {
+                    $collectOrgans($profile, (string) $speciesId);
+                }
+            }
+        }
+        $speciesOptions = [];
+        foreach ($speciesOrgans as $speciesId => $organs) {
+            $profile = $physiology[$speciesId] ?? [];
+            $speciesOptions[$speciesId] = is_array($profile) && is_string($profile['name'] ?? null)
+                ? $profile['name'] : ucfirst(str_replace('_', ' ', (string) $speciesId));
+        }
+        asort($speciesOptions, SORT_NATURAL | SORT_FLAG_CASE);
+
+        // Build the complete real damage list first, then validate/apply the selected filter.
+        asort($damageOptions, SORT_NATURAL | SORT_FLAG_CASE);
+        if ($damage !== '' && ! array_key_exists($damage, $damageOptions)) {
+            $damage = '';
+        }
+        if ($damage !== '') {
+            $rows = array_values(array_filter($rows, fn ($row) => isset($row['heals'][$damage])));
+            foreach ($rows as &$row) {
+                $row['efficiency'] = $row['heals'][$damage]['perUnit'];
+            }
+            unset($row);
+        }
+        if ($species !== '' && isset($speciesOrgans[$species])) {
+            $requiredOrgans = $speciesOrgans[$species];
+            $rows = array_values(array_filter($rows, function ($row) use ($requiredOrgans) {
+                foreach (array_keys($row['speciesEffects']) as $organ) {
+                    if (isset($requiredOrgans[$organ])) {
+                        return true;
+                    }
+                }
+                return false;
+            }));
+        } else {
+            $species = '';
+        }
+
+        usort($rows, fn ($a, $b) => $b['efficiency'] <=> $a['efficiency']
+            ?: strcasecmp($a['reagent']->name, $b['reagent']->name));
+
+        $total = count($rows);
+        $perPage = 30;
+        $page = max(1, LengthAwarePaginator::resolveCurrentPage());
+        $items = array_slice($rows, ($page - 1) * $perPage, $perPage);
+        $reagents = new LengthAwarePaginator($items, $total, $perPage, $page, [
+            'path' => $request->url(),
+            'query' => $request->query(),
+        ]);
+
+        $sourceConfig = $source ? config('game_sources.'.$source, []) : [];
+        $sourceName = is_array($sourceConfig) && is_string($sourceConfig['name'] ?? null)
+            ? $sourceConfig['name'] : ($source ?: 'Все источники');
+        $sourceColor = is_array($sourceConfig) && is_string($sourceConfig['color'] ?? null)
+            ? $sourceConfig['color'] : null;
+
+        return view('tools.medbay', compact(
+            'reagents', 'damage', 'damageOptions', 'species', 'speciesOptions',
+            'sourceName', 'sourceColor', 'total'
+        ));
     }
 
     public function trees(Request $request): View

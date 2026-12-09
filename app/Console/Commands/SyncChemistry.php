@@ -136,6 +136,11 @@ class SyncChemistry extends Command
             return self::FAILURE;
         }
 
+        \Illuminate\Support\Facades\Cache::forever(
+            'medbay_species_physiology',
+            is_array($data['species']['physiology'] ?? null) ? $data['species']['physiology'] : []
+        );
+
         $this->info("Импортировано реагентов: {$reagentCount}; реакций: {$reactionCount}; пропущено: {$skipped}.");
 
         DataFreshness::markSuccess('chemistry', (int) filemtime($path));
