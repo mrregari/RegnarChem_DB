@@ -4,7 +4,7 @@
 @import './components/ordnance-layout.css';
 @import './components/ordnance-calculator.css';
 @import './components/ordnance-recipes.css';
-@import './components/medbay.css;
+@import './components/medbay.css';
 
 /* Сброс стилей (замена Tailwind preflight): проект собирается обычным Vite, Tailwind не нужен. */
 *, ::before, ::after { box-sizing: border-box; border: 0 solid currentColor; }
