@@ -29,3 +29,6 @@ __pycache__/
 /storage/app/equipment-items.json
 
 /storage/app/equipment-forks/
+
+# Скрипты
+*.sh
