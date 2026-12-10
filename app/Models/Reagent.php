@@ -10,6 +10,17 @@ class Reagent extends Model
 {
     protected $fillable = ['name', 'description', 'color', 'effects', 'category_id', 'user_id', 'status', 'upstream_id', 'source_fork', 'fork_status', 'also_in', 'recipe_data', 'extra_data'];
 
+    /**
+     * Возвращает название реагента в формате заглавной буквы каждого слова.
+     * Значение в базе данных при этом не изменяется.
+     */
+    public function getNameAttribute($value): string
+    {
+        $name = trim((string) $value);
+
+        return mb_convert_case(mb_strtolower($name, 'UTF-8'), MB_CASE_TITLE, 'UTF-8');
+    }
+
     protected $casts = [
         'fork_status' => 'array',
         'also_in' => 'array',

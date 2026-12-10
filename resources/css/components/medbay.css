@@ -1,232 +1,200 @@
-/* Medbay — reagent catalog cards */
+/* Medbay — compact reagent catalog cards */
 .medbay-filters {
-    margin: 18px 0 14px;
-    padding: 18px;
+    margin: 12px 0 10px;
+    padding: 12px 14px;
     border-top: 2px solid var(--green, #83dba0);
-    background: linear-gradient(145deg, #171f2d, #111925);
+    background: #151e2b;
 }
 .medbay-filters-heading,
 .medbay-section-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
 }
 .medbay-results-count,
 .medbay-section-count,
 .medbay-card-id {
     color: var(--muted, #929fb7);
-    font-size: var(--fs-xs);
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
 }
 .medbay-filter-fields {
     display: grid;
-    grid-template-columns: minmax(190px, 1fr) minmax(190px, 1fr) auto;
+    grid-template-columns: minmax(170px, 1fr) minmax(170px, 1fr) auto;
     align-items: end;
-    gap: 14px;
-    margin-top: 14px;
+    gap: 9px;
+    margin-top: 9px;
 }
 .medbay-filter-fields label {
     display: grid;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
     margin: 0;
 }
 .medbay-filter-fields label > span {
     color: var(--muted, #929fb7);
-    font-size: var(--fs-xs);
-    letter-spacing: .09em;
+    font-size: 10px;
+    letter-spacing: .07em;
 }
-.medbay-filter-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
+.medbay-filter-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.medbay-filter-actions .button { padding: 7px 10px; font-size: 12px; }
 .medbay-hint {
-    margin: 10px 0 18px;
+    margin: 7px 0 11px;
     color: var(--muted, #929fb7);
-    font-size: var(--fs-sm);
+    font-size: 11px;
+    line-height: 1.4;
 }
 .medbay-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
-    align-items: stretch;
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 265px), 1fr));
+    align-items: start;
+    gap: 9px;
 }
 .medbay-card {
     position: relative;
     min-width: 0;
-    padding: 18px;
+    padding: 11px;
     overflow: hidden;
     border-top: 2px solid #3b5365;
-    background: linear-gradient(155deg, #192333 0%, #141c29 58%, #111925 100%);
-    box-shadow: 0 8px 22px #0002;
+    background: var(--panel, #151e2b);
+    box-shadow: none;
 }
-.medbay-card::before {
-    content: "";
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: 110px;
-    height: 70px;
-    pointer-events: none;
-    background: radial-gradient(ellipse at top right, #83dba012, transparent 72%);
-}
+.medbay-card::before { content: none; }
 .medbay-card:hover {
     border-color: #52647a;
     border-top-color: var(--green, #83dba0);
-    background: linear-gradient(155deg, #1d293b 0%, #172231 58%, #131d2b 100%);
+    background: #192332;
 }
 .medbay-card-top { position: relative; z-index: 1; }
+.medbay-card-top .tag { padding: 1px 6px; font-size: 10px; }
 .medbay-card-title {
-    margin: 12px 0 4px !important;
-    font-size: clamp(18px, 2vw, 22px);
+    margin: 6px 0 2px !important;
+    font-size: 16px;
     line-height: 1.25;
 }
-.medbay-card-title a {
-    color: var(--text, #e0e6f2);
-    text-decoration: none;
-}
+.medbay-card-title a { color: var(--text, #e0e6f2); text-decoration: none; }
 .medbay-card-title a:hover { color: var(--green, #83dba0); }
 .medbay-card-description {
     display: -webkit-box;
     min-height: 0;
-    margin: 0 0 10px !important;
+    margin: 3px 0 5px !important;
     overflow: hidden;
     color: var(--muted, #929fb7);
-    font-size: var(--fs-xs) !important;
-    line-height: 1.5;
+    font-size: 11px !important;
+    line-height: 1.35;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
 .medbay-source-line {
     display: flex;
     align-items: center;
-    gap: 7px;
-    margin: 9px 0 15px;
+    gap: 5px;
+    margin: 5px 0 8px;
     color: var(--muted, #929fb7);
-    font-size: var(--fs-xs);
+    font-size: 10px;
 }
 .medbay-source-dot {
-    flex: 0 0 7px;
-    width: 7px;
-    height: 7px;
+    flex: 0 0 6px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
     background: var(--source-color, var(--cyan, #8fc7df));
-    box-shadow: 0 0 8px color-mix(in srgb, var(--source-color, var(--cyan, #8fc7df)) 55%, transparent);
+    box-shadow: 0 0 6px color-mix(in srgb, var(--source-color, var(--cyan, #8fc7df)) 55%, transparent);
 }
-.medbay-card-section {
-    padding-top: 13px;
-    border-top: 1px solid #2b394c;
-}
-.medbay-section-heading { margin-bottom: 10px; }
-.medbay-heal-list { display: grid; gap: 9px; }
+.medbay-card-section { padding-top: 8px; border-top: 1px solid #2b394c; }
+.medbay-section-heading { margin-bottom: 6px; }
+.medbay-section-heading .eyebrow { font-size: 10px; }
+.medbay-heal-list { display: grid; gap: 5px; }
 .medbay-heal-item {
     min-width: 0;
-    padding: 11px;
+    padding: 7px 8px;
     border: 1px solid #2d4050;
     border-left: 2px solid #4d9b70;
     background: #101a25;
 }
 .medbay-heal-name {
-    margin-bottom: 9px;
+    margin-bottom: 4px;
     color: #b9e8ca;
-    font-size: var(--fs-sm);
+    font-size: 12px;
     font-weight: 700;
 }
-.medbay-heal-values {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-}
+.medbay-heal-values { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
 .medbay-stat {
-    display: grid;
-    gap: 3px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
     min-width: 0;
-    padding: 8px;
+    padding: 4px 6px;
     border: 1px solid #293849;
     background: #172333;
 }
 .medbay-stat > span,
 .medbay-meta-item > span {
     color: var(--muted, #929fb7);
-    font-size: 9px;
-    letter-spacing: .08em;
+    font-size: 8px;
+    letter-spacing: .04em;
 }
 .medbay-stat strong {
     color: #9ce0b4;
-    font-size: 19px;
-    line-height: 1.2;
+    font-size: 14px;
+    line-height: 1.15;
     font-variant-numeric: tabular-nums;
 }
 .medbay-stat-rate strong { color: #8fcde3; }
-.medbay-heal-total {
-    margin-top: 8px;
-    color: var(--muted, #929fb7);
-    font-size: 10px;
-}
-.medbay-card-meta {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    margin-top: 13px;
-}
+.medbay-heal-total { margin-top: 4px; color: var(--muted, #929fb7); font-size: 9px; }
+.medbay-card-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 7px; }
 .medbay-meta-item {
-    display: grid;
-    gap: 4px;
-    padding: 9px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 5px 7px;
     border: 1px solid #303b4d;
     background: #151f2c;
 }
-.medbay-meta-item strong {
-    color: #e1c58b;
-    font-size: var(--fs-sm);
-    font-variant-numeric: tabular-nums;
-}
-.medbay-availability {
-    margin-top: 12px;
-    padding-top: 10px;
-    border-top: 1px solid #2b394c;
-}
+.medbay-meta-item strong { color: #e1c58b; font-size: 12px; font-variant-numeric: tabular-nums; }
+.medbay-availability { margin-top: 7px; padding-top: 6px; border-top: 1px solid #2b394c; }
+.medbay-availability .eyebrow { font-size: 9px; }
 .medbay-availability p {
-    margin: 5px 0 0 !important;
+    margin: 3px 0 0 !important;
     color: #aab6c9;
-    font-size: var(--fs-xs) !important;
-    line-height: 1.45;
+    font-size: 10px !important;
+    line-height: 1.35;
     overflow-wrap: anywhere;
 }
 .medbay-empty {
     display: grid;
     justify-items: center;
-    gap: 8px;
+    gap: 6px;
     grid-column: 1 / -1;
-    padding: 35px 20px;
+    padding: 24px 14px;
     text-align: center;
 }
 .medbay-empty strong { color: var(--text, #e0e6f2); }
-.medbay-empty p { margin: 0; color: var(--muted, #929fb7); }
+.medbay-empty p { margin: 0; color: var(--muted, #929fb7); font-size: 12px; }
 .medbay-pagination {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 14px;
-    margin-top: 20px;
+    gap: 10px;
+    margin-top: 13px;
     color: var(--muted, #929fb7);
-    font-size: var(--fs-sm);
+    font-size: 12px;
 }
 .medbay-pagination .pagination { margin: 0; }
 @media (max-width: 760px) {
     .medbay-filter-fields { grid-template-columns: 1fr; }
-    .medbay-filter-actions { display: grid; grid-template-columns: 1fr; }
+    .medbay-filter-actions { display: grid; grid-template-columns: 1fr 1fr; }
     .medbay-filter-actions .button { width: 100%; text-align: center; }
-    .medbay-card { padding: 15px; }
 }
 @media (max-width: 420px) {
     .medbay-grid { grid-template-columns: 1fr; }
-    .medbay-filters { padding: 13px; }
-    .medbay-stat strong { font-size: 17px; }
+    .medbay-filters { padding: 10px; }
+    .medbay-card { padding: 10px; }
+    .medbay-stat > span { font-size: 7px; }
+    .medbay-stat strong { font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) {
-    .medbay-card { transition: none; }
-}
+@media (prefers-reduced-motion: reduce) { .medbay-card { transition: none; } }

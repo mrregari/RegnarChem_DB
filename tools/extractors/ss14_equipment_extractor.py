@@ -463,3 +463,428 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+LOCALE_FALLBACKS = {
+    'vanilla': [('space-syndicate/space-station-14', 'master')],
+    'rmc14': [('flex5hybrid/RussianCM', 'master')],
+    'cmu': [('flex5hybrid/RussianCM', 'master')],
+    'stories_cm': [('flex5hybrid/RussianCM', 'master')],
+}
+def parse_ftl(content):
+    """Извлекает значения Fluent и атрибуты .desc из FTL."""
+    values = {}
+    current_key = None
+    current_target = None
+    for line in content.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        entry = re.match(r'^([A-Za-z0-9_.-]+)\s*=\s*(.*)$', line)
+        if entry:
+            current_key = entry.group(1)
+            current_target = current_key
+            values[current_target] = entry.group(2).strip()
+            continue
+        attribute = re.match(r'^\s+\.([A-Za-z0-9_-]+)\s*=\s*(.*)$', line)
+        if attribute and current_key:
+            current_target = current_key + '.' + attribute.group(1)
+            values[current_target] = attribute.group(2).strip()
+            continue
+        if line[:1].isspace() and current_target and line.strip():
+            values[current_target] = (values.get(current_target, '') + ' ' + line.strip()).strip()
+    return {key: value for key, value in values.items() if value}
+
+
+def locale_tree(repo, branch):
+    """Возвращает FTL-файлы ru-RU и актуальное имя репозитория."""
+    ref = urllib.parse.quote(branch, safe='')
+    locale_dirs = get_json(f'https://api.github.com/repos/{repo}/contents/Resources/Locale?ref={ref}')
+    if not isinstance(locale_dirs, list):
+        return {}, repo
+    ru_dir = next((entry for entry in locale_dirs if isinstance(entry, dict)
+                   and entry.get('name', '').casefold() == 'ru-ru'
+                   and entry.get('type') == 'dir'), None)
+    if not ru_dir:
+        return {}, repo
+    actual_repo = repo
+    location = urllib.parse.urlsplit(ru_dir.get('url') or '')
+    match = re.fullmatch(r'/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/contents/Resources/Locale/ru-RU', location.path)
+    if location.scheme == 'https' and location.netloc == 'api.github.com' and match:
+        actual_repo = match.group(1)
+    tree = get_json(f'https://api.github.com/repos/{actual_repo}/git/trees/{ru_dir["sha"]}?recursive=1')
+    if not isinstance(tree, dict) or not isinstance(tree.get('tree'), list):
+        raise ValueError('GitHub не вернул дерево ru-RU')
+    if tree.get('truncated') is True:
+        raise ValueError('Дерево ru-RU слишком большое и было обрезано GitHub')
+    files = {
+        entry['path']: entry['sha']
+        for entry in tree['tree']
+        if isinstance(entry, dict) and entry.get('type') == 'blob'
+        and isinstance(entry.get('path'), str) and entry['path'].lower().endswith('.ftl')
+        and isinstance(entry.get('sha'), str)
+    }
+    return files, actual_repo
+
+
+def locale_candidates(locale_files, prototype_paths):
+    """Сопоставляет FTL с YAML по относительному пути, затем по имени файла."""
+    selected = set()
+    for source_path in prototype_paths:
+        if not source_path.startswith('Resources/Prototypes/'):
+            continue
+        relative = source_path[len('Resources/Prototypes/'):].rsplit('.', 1)[0] + '.ftl'
+        suffix = '/' + relative.lower()
+        matches = [path for path in locale_files if path.lower().endswith(suffix)]
+        if not matches:
+            stem = Path(relative).stem.lower()
+            matches = [path for path in locale_files if Path(path).stem.lower() == stem]
+        selected.update(matches)
+    return sorted(selected)
+
+
+def fetch_locale_catalog(repo, branch, prototype_paths, cache_key):
+    """Загружает только FTL, соответствующие файлам извлечённых прототипов."""
+    files, actual_repo = locale_tree(repo, branch)
+    if not files:
+        return {}, {'repo': repo, 'files': 0, 'translated_keys': 0}
+    candidates = locale_candidates(files, prototype_paths)
+    catalog = {}
+    def fetch_one(path):
+        sha = files[path]
+        cache_path = CACHE / 'locale' / cache_key / f'{sha}.ftl'
+        url = f'https://raw.githubusercontent.com/{actual_repo}/{urllib.parse.quote(branch, safe="/")}/Resources/Locale/ru-RU/{urllib.parse.quote(path, safe="/")}'
+        return parse_ftl(get_text(url, cache_path, sha))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(fetch_one, path): path for path in candidates}
+        for future in as_completed(futures):
+            try:
+                catalog.update(future.result())
+            except Exception as exc:
+                print(f'  WARN locale {repo}/{futures[future]}: {exc}', file=sys.stderr, flush=True)
+    return catalog, {'repo': actual_repo, 'files': len(candidates), 'translated_keys': len(catalog)}
+
+
+def localize_equipment(rows, fork_id, conf, prototype_paths):
+    """Применяет перевод из ru-RU; при его отсутствии использует русский родственный форк."""
+    sources = []
+    if conf.get('repo'):
+        sources.append((conf['repo'], conf.get('branch') or 'master', 'own'))
+    for repo, branch in LOCALE_FALLBACKS.get(fork_id, [('space-syndicate/space-station-14', 'master')]):
+        if not any(existing[0] == repo for existing in sources):
+            sources.append((repo, branch, 'fallback'))
+    combined = {}
+    reports = []
+    # Перевод самого форка имеет приоритет над резервным источником.
+    for repo, branch, source_type in reversed(sources):
+        cache_key = re.sub(r'[^a-zA-Z0-9_.-]+', '_', repo.replace('/', '_'))
+        try:
+            catalog, report = fetch_locale_catalog(repo, branch, prototype_paths, cache_key)
+            combined.update(catalog)
+            report['type'] = source_type
+            reports.append(report)
+        except Exception as exc:
+            reports.append({'repo': repo, 'type': source_type, 'error': str(exc)})
+    translated_names = translated_descriptions = 0
+    for row in rows:
+        proto_id = row.get('prototype_id')
+        if not proto_id:
+            continue
+        name_keys = (f'ent-{proto_id}', f'entity-name-{proto_id}')
+        desc_keys = (f'ent-{proto_id}.desc', f'entity-description-{proto_id}')
+        translated_name = next((combined[key] for key in name_keys if combined.get(key)), None)
+        translated_desc = next((combined[key] for key in desc_keys if combined.get(key)), None)
+        if translated_name:
+            row['name'] = translated_name[:255]
+            translated_names += 1
+        if translated_desc:
+            row['description'] = translated_desc[:5000]
+            translated_descriptions += 1
+    return {
+        'locale_sources': reports,
+        'translated_names': translated_names,
+        'translated_descriptions': translated_descriptions,
+    }
+
+    locale_report = localize_equipment(result, fork_id, conf, paths)
+    print(f"  RU: {locale_report['translated_names']} names, {locale_report['translated_descriptions']} descriptions")
+LOCALE_FALLBACKS = {
+    'vanilla': [('space-syndicate/space-station-14', 'master')],
+    'rmc14': [('flex5hybrid/RussianCM', 'master')],
+    'cmu': [('flex5hybrid/RussianCM', 'master')],
+    'stories_cm': [('flex5hybrid/RussianCM', 'master')],
+}
+def parse_ftl(content):
+    """Извлекает значения Fluent и атрибуты .desc из FTL."""
+    values = {}
+    current_key = None
+    current_target = None
+    for line in content.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        entry = re.match(r'^([A-Za-z0-9_.-]+)\s*=\s*(.*)$', line)
+        if entry:
+            current_key = entry.group(1)
+            current_target = current_key
+            values[current_target] = entry.group(2).strip()
+            continue
+        attribute = re.match(r'^\s+\.([A-Za-z0-9_-]+)\s*=\s*(.*)$', line)
+        if attribute and current_key:
+            current_target = current_key + '.' + attribute.group(1)
+            values[current_target] = attribute.group(2).strip()
+            continue
+        if line[:1].isspace() and current_target and line.strip():
+            values[current_target] = (values.get(current_target, '') + ' ' + line.strip()).strip()
+    return {key: value for key, value in values.items() if value}
+
+
+def locale_tree(repo, branch):
+    """Возвращает FTL-файлы ru-RU и актуальное имя репозитория."""
+    ref = urllib.parse.quote(branch, safe='')
+    locale_dirs = get_json(f'https://api.github.com/repos/{repo}/contents/Resources/Locale?ref={ref}')
+    if not isinstance(locale_dirs, list):
+        return {}, repo
+    ru_dir = next((entry for entry in locale_dirs if isinstance(entry, dict)
+                   and entry.get('name', '').casefold() == 'ru-ru'
+                   and entry.get('type') == 'dir'), None)
+    if not ru_dir:
+        return {}, repo
+    actual_repo = repo
+    location = urllib.parse.urlsplit(ru_dir.get('url') or '')
+    match = re.fullmatch(r'/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/contents/Resources/Locale/ru-RU', location.path)
+    if location.scheme == 'https' and location.netloc == 'api.github.com' and match:
+        actual_repo = match.group(1)
+    tree = get_json(f'https://api.github.com/repos/{actual_repo}/git/trees/{ru_dir["sha"]}?recursive=1')
+    if not isinstance(tree, dict) or not isinstance(tree.get('tree'), list):
+        raise ValueError('GitHub не вернул дерево ru-RU')
+    if tree.get('truncated') is True:
+        raise ValueError('Дерево ru-RU слишком большое и было обрезано GitHub')
+    files = {
+        entry['path']: entry['sha']
+        for entry in tree['tree']
+        if isinstance(entry, dict) and entry.get('type') == 'blob'
+        and isinstance(entry.get('path'), str) and entry['path'].lower().endswith('.ftl')
+        and isinstance(entry.get('sha'), str)
+    }
+    return files, actual_repo
+
+
+def locale_candidates(locale_files, prototype_paths):
+    """Сопоставляет FTL с YAML по относительному пути, затем по имени файла."""
+    selected = set()
+    for source_path in prototype_paths:
+        if not source_path.startswith('Resources/Prototypes/'):
+            continue
+        relative = source_path[len('Resources/Prototypes/'):].rsplit('.', 1)[0] + '.ftl'
+        suffix = '/' + relative.lower()
+        matches = [path for path in locale_files if path.lower().endswith(suffix)]
+        if not matches:
+            stem = Path(relative).stem.lower()
+            matches = [path for path in locale_files if Path(path).stem.lower() == stem]
+        selected.update(matches)
+    return sorted(selected)
+
+
+def fetch_locale_catalog(repo, branch, prototype_paths, cache_key):
+    """Загружает только FTL, соответствующие файлам извлечённых прототипов."""
+    files, actual_repo = locale_tree(repo, branch)
+    if not files:
+        return {}, {'repo': repo, 'files': 0, 'translated_keys': 0}
+    candidates = locale_candidates(files, prototype_paths)
+    catalog = {}
+    def fetch_one(path):
+        sha = files[path]
+        cache_path = CACHE / 'locale' / cache_key / f'{sha}.ftl'
+        url = f'https://raw.githubusercontent.com/{actual_repo}/{urllib.parse.quote(branch, safe="/")}/Resources/Locale/ru-RU/{urllib.parse.quote(path, safe="/")}'
+        return parse_ftl(get_text(url, cache_path, sha))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(fetch_one, path): path for path in candidates}
+        for future in as_completed(futures):
+            try:
+                catalog.update(future.result())
+            except Exception as exc:
+                print(f'  WARN locale {repo}/{futures[future]}: {exc}', file=sys.stderr, flush=True)
+    return catalog, {'repo': actual_repo, 'files': len(candidates), 'translated_keys': len(catalog)}
+
+
+def localize_equipment(rows, fork_id, conf, prototype_paths):
+    """Применяет перевод из ru-RU; при его отсутствии использует русский родственный форк."""
+    sources = []
+    if conf.get('repo'):
+        sources.append((conf['repo'], conf.get('branch') or 'master', 'own'))
+    for repo, branch in LOCALE_FALLBACKS.get(fork_id, [('space-syndicate/space-station-14', 'master')]):
+        if not any(existing[0] == repo for existing in sources):
+            sources.append((repo, branch, 'fallback'))
+    combined = {}
+    reports = []
+    # Перевод самого форка имеет приоритет над резервным источником.
+    for repo, branch, source_type in reversed(sources):
+        cache_key = re.sub(r'[^a-zA-Z0-9_.-]+', '_', repo.replace('/', '_'))
+        try:
+            catalog, report = fetch_locale_catalog(repo, branch, prototype_paths, cache_key)
+            combined.update(catalog)
+            report['type'] = source_type
+            reports.append(report)
+        except Exception as exc:
+            reports.append({'repo': repo, 'type': source_type, 'error': str(exc)})
+    translated_names = translated_descriptions = 0
+    for row in rows:
+        proto_id = row.get('prototype_id')
+        if not proto_id:
+            continue
+        name_keys = (f'ent-{proto_id}', f'entity-name-{proto_id}')
+        desc_keys = (f'ent-{proto_id}.desc', f'entity-description-{proto_id}')
+        translated_name = next((combined[key] for key in name_keys if combined.get(key)), None)
+        translated_desc = next((combined[key] for key in desc_keys if combined.get(key)), None)
+        if translated_name:
+            row['name'] = translated_name[:255]
+            translated_names += 1
+        if translated_desc:
+            row['description'] = translated_desc[:5000]
+            translated_descriptions += 1
+    return {
+        'locale_sources': reports,
+        'translated_names': translated_names,
+        'translated_descriptions': translated_descriptions,
+    }
+
+    locale_report = localize_equipment(result, fork_id, conf, paths)
+    print(f"  RU: {locale_report['translated_names']} names, {locale_report['translated_descriptions']} descriptions")
+LOCALE_FALLBACKS = {
+    'vanilla': [('space-syndicate/space-station-14', 'master')],
+    'rmc14': [('flex5hybrid/RussianCM', 'master')],
+    'cmu': [('flex5hybrid/RussianCM', 'master')],
+    'stories_cm': [('flex5hybrid/RussianCM', 'master')],
+}
+def parse_ftl(content):
+    """Извлекает значения Fluent и атрибуты .desc из FTL."""
+    values = {}
+    current_key = None
+    current_target = None
+    for line in content.splitlines():
+        if not line.strip() or line.lstrip().startswith('#'):
+            continue
+        entry = re.match(r'^([A-Za-z0-9_.-]+)\s*=\s*(.*)$', line)
+        if entry:
+            current_key = entry.group(1)
+            current_target = current_key
+            values[current_target] = entry.group(2).strip()
+            continue
+        attribute = re.match(r'^\s+\.([A-Za-z0-9_-]+)\s*=\s*(.*)$', line)
+        if attribute and current_key:
+            current_target = current_key + '.' + attribute.group(1)
+            values[current_target] = attribute.group(2).strip()
+            continue
+        if line[:1].isspace() and current_target and line.strip():
+            values[current_target] = (values.get(current_target, '') + ' ' + line.strip()).strip()
+    return {key: value for key, value in values.items() if value}
+
+
+def locale_tree(repo, branch):
+    """Возвращает FTL-файлы ru-RU и актуальное имя репозитория."""
+    ref = urllib.parse.quote(branch, safe='')
+    locale_dirs = get_json(f'https://api.github.com/repos/{repo}/contents/Resources/Locale?ref={ref}')
+    if not isinstance(locale_dirs, list):
+        return {}, repo
+    ru_dir = next((entry for entry in locale_dirs if isinstance(entry, dict)
+                   and entry.get('name', '').casefold() == 'ru-ru'
+                   and entry.get('type') == 'dir'), None)
+    if not ru_dir:
+        return {}, repo
+    actual_repo = repo
+    location = urllib.parse.urlsplit(ru_dir.get('url') or '')
+    match = re.fullmatch(r'/repos/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/contents/Resources/Locale/ru-RU', location.path)
+    if location.scheme == 'https' and location.netloc == 'api.github.com' and match:
+        actual_repo = match.group(1)
+    tree = get_json(f'https://api.github.com/repos/{actual_repo}/git/trees/{ru_dir["sha"]}?recursive=1')
+    if not isinstance(tree, dict) or not isinstance(tree.get('tree'), list):
+        raise ValueError('GitHub не вернул дерево ru-RU')
+    if tree.get('truncated') is True:
+        raise ValueError('Дерево ru-RU слишком большое и было обрезано GitHub')
+    files = {
+        entry['path']: entry['sha']
+        for entry in tree['tree']
+        if isinstance(entry, dict) and entry.get('type') == 'blob'
+        and isinstance(entry.get('path'), str) and entry['path'].lower().endswith('.ftl')
+        and isinstance(entry.get('sha'), str)
+    }
+    return files, actual_repo
+
+
+def locale_candidates(locale_files, prototype_paths):
+    """Сопоставляет FTL с YAML по относительному пути, затем по имени файла."""
+    selected = set()
+    for source_path in prototype_paths:
+        if not source_path.startswith('Resources/Prototypes/'):
+            continue
+        relative = source_path[len('Resources/Prototypes/'):].rsplit('.', 1)[0] + '.ftl'
+        suffix = '/' + relative.lower()
+        matches = [path for path in locale_files if path.lower().endswith(suffix)]
+        if not matches:
+            stem = Path(relative).stem.lower()
+            matches = [path for path in locale_files if Path(path).stem.lower() == stem]
+        selected.update(matches)
+    return sorted(selected)
+
+
+def fetch_locale_catalog(repo, branch, prototype_paths, cache_key):
+    """Загружает только FTL, соответствующие файлам извлечённых прототипов."""
+    files, actual_repo = locale_tree(repo, branch)
+    if not files:
+        return {}, {'repo': repo, 'files': 0, 'translated_keys': 0}
+    candidates = locale_candidates(files, prototype_paths)
+    catalog = {}
+    def fetch_one(path):
+        sha = files[path]
+        cache_path = CACHE / 'locale' / cache_key / f'{sha}.ftl'
+        url = f'https://raw.githubusercontent.com/{actual_repo}/{urllib.parse.quote(branch, safe="/")}/Resources/Locale/ru-RU/{urllib.parse.quote(path, safe="/")}'
+        return parse_ftl(get_text(url, cache_path, sha))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = {pool.submit(fetch_one, path): path for path in candidates}
+        for future in as_completed(futures):
+            try:
+                catalog.update(future.result())
+            except Exception as exc:
+                print(f'  WARN locale {repo}/{futures[future]}: {exc}', file=sys.stderr, flush=True)
+    return catalog, {'repo': actual_repo, 'files': len(candidates), 'translated_keys': len(catalog)}
+
+
+def localize_equipment(rows, fork_id, conf, prototype_paths):
+    """Применяет перевод из ru-RU; при его отсутствии использует русский родственный форк."""
+    sources = []
+    if conf.get('repo'):
+        sources.append((conf['repo'], conf.get('branch') or 'master', 'own'))
+    for repo, branch in LOCALE_FALLBACKS.get(fork_id, [('space-syndicate/space-station-14', 'master')]):
+        if not any(existing[0] == repo for existing in sources):
+            sources.append((repo, branch, 'fallback'))
+    combined = {}
+    reports = []
+    # Перевод самого форка имеет приоритет над резервным источником.
+    for repo, branch, source_type in reversed(sources):
+        cache_key = re.sub(r'[^a-zA-Z0-9_.-]+', '_', repo.replace('/', '_'))
+        try:
+            catalog, report = fetch_locale_catalog(repo, branch, prototype_paths, cache_key)
+            combined.update(catalog)
+            report['type'] = source_type
+            reports.append(report)
+        except Exception as exc:
+            reports.append({'repo': repo, 'type': source_type, 'error': str(exc)})
+    translated_names = translated_descriptions = 0
+    for row in rows:
+        proto_id = row.get('prototype_id')
+        if not proto_id:
+            continue
+        name_keys = (f'ent-{proto_id}', f'entity-name-{proto_id}')
+        desc_keys = (f'ent-{proto_id}.desc', f'entity-description-{proto_id}')
+        translated_name = next((combined[key] for key in name_keys if combined.get(key)), None)
+        translated_desc = next((combined[key] for key in desc_keys if combined.get(key)), None)
+        if translated_name:
+            row['name'] = translated_name[:255]
+            translated_names += 1
+        if translated_desc:
+            row['description'] = translated_desc[:5000]
+            translated_descriptions += 1
+    return {
+        'locale_sources': reports,
+        'translated_names': translated_names,
+        'translated_descriptions': translated_descriptions,
+    }
+    locale_report = localize_equipment(result, fork_id, conf, paths)
+    print(f"  RU: {locale_report['translated_names']} names, {locale_report['translated_descriptions']} descriptions")
