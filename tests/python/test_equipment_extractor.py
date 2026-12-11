@@ -203,5 +203,68 @@ class EquipmentSelectionTest(unittest.TestCase):
         self.assertEqual(0, report['unresolved_parent_count'])
 
 
+class LocalizationAndCompactionTest(unittest.TestCase):
+    def row(self, pid, name=None, desc=None, parents=()):
+        return {'prototype_id': pid, 'name': name or pid, 'description': desc, 'parent_ids': list(parents),
+                '_has_name': name is not None, '_has_desc': desc is not None, 'components': {}}
+
+    def test_ftl_parser_reads_names_attributes_and_skips_placeables(self):
+        ftl = 'ent-Helm = Шлем\n    .desc = Прочный\n    шлем.\nent-Bad = Привет { $x }\n# comment\n'
+        parsed = extractor.parse_ftl(ftl)
+        self.assertEqual('Шлем', parsed['ent-Helm'])
+        self.assertEqual('Прочный шлем.', parsed['ent-Helm.desc'])
+        self.assertNotIn('ent-Bad', parsed)
+
+    def test_russian_has_priority_and_english_kept_in_name_en(self):
+        rows = [self.row('Helm', 'security helmet', 'Standard gear.')]
+        catalog = ({'ent-Helm': 'охранный шлем', 'ent-Helm.desc': 'Обычное снаряжение.'}, {'files': 1})
+        with patch.object(extractor, 'fetch_locale_catalog', return_value=catalog):
+            report = extractor.localize_equipment(rows, {r['prototype_id']: r for r in rows}, 'vanilla', {'repo': 'a/b'}, [])
+        self.assertEqual('охранный шлем', rows[0]['name'])
+        self.assertEqual('security helmet', rows[0]['name_en'])
+        self.assertEqual('Обычное снаряжение.', rows[0]['description'])
+        self.assertEqual('ru', rows[0]['lang'])
+        self.assertEqual(1, report['translated_names'])
+
+    def test_falls_back_to_english_and_inherits_name_from_parent(self):
+        parent = self.row('Base', 'plain vest')
+        child = self.row('Child', parents=['Base'])
+        by_id = {'Base': parent, 'Child': child}
+        with patch.object(extractor, 'fetch_locale_catalog', return_value=({}, {'files': 0})):
+            extractor.localize_equipment([child], by_id, 'x', {'repo': 'a/b'}, [])
+        self.assertEqual('plain vest', child['name'])
+        self.assertEqual('en', child['lang'])
+        self.assertIsNone(child['name_en'])
+
+    def test_name_from_en_locale_when_yaml_has_none(self):
+        rows = [self.row('Vest')]
+        def fake(repo, branch, locale, paths):
+            data = {'ru-RU': {}, 'en-US': {'ent-Vest': 'vest'}}[locale]
+            return data, {'files': 1}
+        with patch.object(extractor, 'fetch_locale_catalog', side_effect=fake):
+            extractor.localize_equipment(rows, {'Vest': rows[0]}, 'x', {'repo': 'a/b'}, [])
+        self.assertEqual('vest', rows[0]['name'])
+
+    def test_compaction_keeps_only_displayed_data_and_is_idempotent(self):
+        components = {
+            'Item': {'size': 'Small', 'heldPrefix': 'x', 'soundPickup': {'path': '/a.ogg'}},
+            'Sprite': {'sprite': 'A/b.rsi', 'state': 'icon', 'offset': '0,1', 'layers': [{'state': 'icon', 'map': ['x'], 'color': '#fff'}]},
+            'Storage': {'maxItemSize': 'Small', 'whitelist': {'tags': ['A'] * 50}, 'grid': ['0,0,3,3']},
+            'Appearance': {'visuals': {'big': 'yes'}},
+            'Damageable': {'damageContainer': 'Biological'},
+        }
+        once = extractor.compact_components(components)
+        self.assertEqual({'Item', 'Sprite', 'Storage'}, set(once))
+        self.assertEqual({'size': 'Small', 'heldPrefix': 'x'}, once['Item'])
+        self.assertEqual({'sprite': 'A/b.rsi', 'state': 'icon', 'layers': [{'state': 'icon'}]}, once['Sprite'])
+        self.assertEqual({'maxItemSize': 'Small'}, once['Storage'])
+        self.assertEqual(once, extractor.compact_components(once))
+
+    def test_dead_locale_code_is_not_duplicated(self):
+        source = PATH.read_text(encoding='utf-8')
+        self.assertEqual(1, source.count('def localize_equipment'))
+        self.assertEqual(1, source.count('def parse_ftl'))
+
+
 if __name__ == '__main__':
     unittest.main()

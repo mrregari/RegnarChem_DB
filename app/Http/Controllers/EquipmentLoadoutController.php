@@ -66,7 +66,7 @@ class EquipmentLoadoutController extends Controller
         $items = $query->orderBy($sort, $direction)
             ->orderByRaw('CASE WHEN source_fork = ? THEN 0 ELSE 1 END', [$source ?? 'vanilla'])
             ->orderBy('id')->limit(60)->get([
-                'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'description', 'category', 'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url'
+                'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'name_en', 'lang', 'description', 'category', 'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url'
             ])->map(function (EquipmentItem $item): EquipmentItem {
                 $item->humanized_stats = GameDataPresenter::componentLines(is_array($item->components) ? $item->components : []);
                 $item->sprite_views = ['item' => $this->spriteCandidatesFor($item, is_string($item->sprite_path) ? $item->sprite_path : '', is_array($item->components['Sprite'] ?? null) ? $item->components['Sprite'] : [])];

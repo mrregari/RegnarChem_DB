@@ -67,7 +67,7 @@ final class EquipmentImportReport
             $value = $item[$key] ?? ($key === 'category' ? 'equipment' : null);
             if (!is_string($value) || trim($value) === '' || mb_strlen($value) > $limit) return false;
         }
-        foreach (['source_name' => 255, 'prototype_type' => 50, 'sprite_path' => 500, 'source_file' => 500] as $key => $limit) {
+        foreach (['source_name' => 255, 'name_en' => 255, 'lang' => 8, 'prototype_type' => 50, 'sprite_path' => 500, 'source_file' => 500] as $key => $limit) {
             if (isset($item[$key]) && (!is_string($item[$key]) || mb_strlen($item[$key]) > $limit)) return false;
         }
         if (isset($item['source_url']) && (!is_string($item['source_url']) || !str_starts_with($item['source_url'], 'https://raw.githubusercontent.com/'))) return false;

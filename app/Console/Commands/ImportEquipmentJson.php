@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\EquipmentCompactor;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -15,9 +16,9 @@ class ImportEquipmentJson extends Command
     protected $description = 'Восстанавливает каталог экипировки из JSON без изменения химических данных';
 
     private const COLUMNS = [
-        'source_fork', 'source_name', 'prototype_id', 'name', 'description', 'category',
+        'source_fork', 'source_name', 'prototype_id', 'name', 'name_en', 'description', 'lang', 'category',
         'prototype_type', 'parent_ids', 'sprite_path', 'slots', 'tags', 'components',
-        'source_file', 'source_url',
+        'source_file', 'source_url', 'content_hash',
     ];
 
     public function handle(): int
@@ -63,6 +64,7 @@ class ImportEquipmentJson extends Command
                         throw new \UnexpectedValueException("Поле {$field} должно быть массивом (запись {$index}).");
                     }
                 }
+                $item = EquipmentCompactor::prepare($item);
                 $row = [];
                 foreach (self::COLUMNS as $column) {
                     $row[$column] = $item[$column] ?? null;

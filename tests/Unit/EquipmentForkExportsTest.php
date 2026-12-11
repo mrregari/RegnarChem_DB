@@ -10,7 +10,7 @@ class EquipmentForkExportsTest extends TestCase
     private function fixture(): array
     {
         return [
-            'selection_profile' => 'functional_equipment_v1',
+            'selection_profile' => 'functional_equipment_v2',
             'items' => [['source_fork' => 'vanilla', 'prototype_id' => 'Fixture', 'name' => 'Предмет', 'category' => 'tool']],
             'reports' => [['fork' => 'vanilla', 'repo' => 'test/game', 'branch' => 'master', 'files' => 1, 'items' => 1, 'failed_files' => 0, 'truncated' => false]],
         ];

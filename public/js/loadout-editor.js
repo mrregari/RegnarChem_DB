@@ -62,7 +62,7 @@
                 button.type = 'button';
                 button.className = 'button button-outline loadout-edit-result';
                 const name = document.createElement('span');
-                name.textContent = item.name;
+                name.textContent = item.name_en && item.name_en !== item.name ? `${item.name} (${item.name_en})` : item.name;
                 const detail = document.createElement('small');
                 detail.textContent = `${item.prototype_id} · ${item.source_name || item.source_fork}`;
                 button.append(name, detail);

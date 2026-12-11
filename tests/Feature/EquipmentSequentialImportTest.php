@@ -48,7 +48,7 @@ class EquipmentSequentialImportTest extends TestCase
     private function fixture(string $fork, array $items, int $failed = 0): string
     {
         $path = storage_path('app/input-'.$fork.'.json');
-        $data = ['selection_profile' => 'functional_equipment_v1', 'items' => $items, 'reports' => [[
+        $data = ['selection_profile' => 'functional_equipment_v2', 'items' => $items, 'reports' => [[
             'fork' => $fork, 'repo' => config('game_sources.'.$fork.'.repo'), 'branch' => 'master',
             'files' => 2, 'items' => count($items), 'failed_files' => $failed, 'truncated' => false,
         ]]];

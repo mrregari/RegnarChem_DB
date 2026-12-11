@@ -58,7 +58,7 @@ final class EquipmentForkExports
     {
         $now ??= time();
         if ($timestamp <= 0 || $timestamp > $now || $now - $timestamp > max(0, $maxAgeDays) * 86400) return false;
-        if (($data['selection_profile'] ?? null) !== 'functional_equipment_v1') return false;
+        if (($data['selection_profile'] ?? null) !== 'functional_equipment_v2') return false;
         if (($data['reports'][0]['repo'] ?? null) !== ($source['repo'] ?? null)
             || ($data['reports'][0]['branch'] ?? null) !== (($source['branch'] ?? null) ?: 'master')) return false;
         return self::inspect($data, $fork)['complete'];

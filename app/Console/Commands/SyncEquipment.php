@@ -3,6 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Support\DataFreshness;
+use App\Support\EquipmentCompactor;
+use App\Support\EquipmentDeduplicator;
 use App\Support\EquipmentForkExports;
 use App\Support\EquipmentImportReport;
 use Illuminate\Console\Command;
@@ -165,38 +167,56 @@ class SyncEquipment extends Command
             return self::FAILURE;
         }
 
-        $count = 0;
+        $count = $skipped = $removed = 0;
+        $dedupFork = $snapshot ? $fork : null;
+        $ancestors = $dedupFork ? EquipmentDeduplicator::ancestors($dedupFork, $registry) : [];
         try {
-            DB::transaction(function () use ($data, &$count): void {
+            DB::transaction(function () use ($data, $ancestors, $dedupFork, &$count, &$skipped, &$removed): void {
                 // Пакеты по 50 строк ограничивают память PHP и размер SQL-запроса.
                 $length = count($data['items']);
                 for ($offset = 0; $offset < $length; $offset += 50) {
                     $rows = [];
-                    foreach (array_slice($data['items'], $offset, 50) as $item) {
-                        // Все идентификаторы проверены до начала транзакции.
+                    $duplicates = [];
+                    $batch = array_map(fn ($item) => EquipmentCompactor::prepare($item), array_slice($data['items'], $offset, 50));
+                    $inherited = EquipmentDeduplicator::inherited($ancestors, array_column($batch, 'prototype_id'));
+                    foreach ($batch as $item) {
+                        // Предмет, не отличающийся от записи родительского форка, второй раз не храним.
+                        $parent = $inherited[$item['prototype_id']] ?? null;
+                        if (EquipmentDeduplicator::isDuplicate($item['content_hash'], $parent)) {
+                            $duplicates[$item['prototype_id']] = $parent['id'];
+                            $skipped++;
+                            continue;
+                        }
                         $rows[] = [
                             'source_fork' => $item['source_fork'],
                             'source_name' => $item['source_name'] ?? null,
                             'prototype_id' => $item['prototype_id'],
                             'name' => $item['name'],
+                            'name_en' => isset($item['name_en']) ? mb_substr((string) $item['name_en'], 0, 255) : null,
                             'description' => $this->normalizeDescription($item['description'] ?? null),
+                            'lang' => isset($item['lang']) ? mb_substr((string) $item['lang'], 0, 8) : null,
                             'category' => $item['category'] ?? 'equipment',
                             'prototype_type' => mb_substr((string) ($item['prototype_type'] ?? 'entity'), 0, 50),
-                            'parent_ids' => json_encode($item['parent_ids'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'parent_ids' => json_encode($item['parent_ids'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                             'sprite_path' => $item['sprite_path'] ?? null,
-                            'slots' => json_encode($item['slots'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-                            'tags' => json_encode($item['tags'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
-                            'components' => json_encode($item['components'] ?? [], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'slots' => json_encode($item['slots'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'tags' => json_encode($item['tags'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                            'components' => json_encode($item['components'], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
                             'source_file' => $item['source_file'] ?? null,
                             'source_url' => $item['source_url'] ?? null,
+                            'content_hash' => $item['content_hash'],
                             'created_at' => now(), 'updated_at' => now(),
                         ];
+                    }
+                    if ($duplicates && $dedupFork) {
+                        // Копия, сохранённая прошлым импортом, больше не нужна.
+                        $removed += EquipmentDeduplicator::dropOwn($dedupFork, $duplicates);
                     }
                     if ($rows) {
                         DB::table('equipment_items')->upsert(
                             $rows,
                             ['source_fork', 'prototype_id'],
-                            ['source_name', 'name', 'description', 'category', 'prototype_type', 'parent_ids', 'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url', 'updated_at']
+                            ['source_name', 'name', 'name_en', 'description', 'lang', 'category', 'prototype_type', 'parent_ids', 'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url', 'content_hash', 'updated_at']
                         );
                         $count += count($rows);
                     }
@@ -209,7 +229,7 @@ class SyncEquipment extends Command
         }
 
         $reports = $data['reports'] ?? [];
-        $this->info("Импортировано/обновлено прототипов экипировки: {$count}.");
+        $this->info("Импортировано/обновлено прототипов экипировки: {$count}; пропущено дублей родительских форков: {$skipped}; удалено старых копий: {$removed}.");
         foreach ($reports as $report) {
             if (is_array($report)) {
                 if (! empty($report['error'])) {

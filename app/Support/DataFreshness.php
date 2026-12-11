@@ -60,7 +60,11 @@ final class DataFreshness
     /** Переменная окружения для скриптов: где лежит проект (сюда пишутся data.json, cache, sprites). */
     public static function pythonEnv(): array
     {
-        return ['SS14_PROJECT_ROOT' => base_path(), 'PYTHONIOENCODING' => 'utf-8'];
+        return array_filter([
+            'SS14_PROJECT_ROOT' => base_path(),
+            'PYTHONIOENCODING' => 'utf-8',
+            'GH_TOKEN' => env('GH_TOKEN'),
+        ]);
     }
 
     public static function rowCount(string $dataset): int
