@@ -24,7 +24,9 @@ class CompactEquipment extends Command
         $shrunk = $removed = 0;
 
         try {
-            DB::beginTransaction();
+            // Реальный запуск фиксирует изменения небольшими порциями: одна гигантская транзакция
+            // требует места под журнал отката и сама упирается в «table is full». Команда идемпотентна.
+            if ($dry) DB::beginTransaction();
 
             // 1. Урезаем components и считаем отпечатки.
             DB::table('equipment_items')->orderBy('id')->chunkById(200, function ($rows) use (&$shrunk): void {
@@ -61,11 +63,14 @@ class CompactEquipment extends Command
             }
 
             $after = $this->bytes();
-            $dry ? DB::rollBack() : DB::commit();
+            if ($dry) DB::rollBack();
         } catch (Throwable $exception) {
-            DB::rollBack();
+            if ($dry && DB::transactionLevel() > 0) DB::rollBack();
             report($exception);
-            $this->error('Сжатие не выполнено, данные не изменены: '.$exception->getMessage());
+            $this->error('Сжатие прервано: '.substr($exception->getMessage(), 0, 300));
+            if (str_contains($exception->getMessage(), '1114')) {
+                $this->line('На сервере БД закончилось место. Увеличьте том БД (или освободите место), затем запустите команду снова: уже обработанные записи не пересчитываются.');
+            }
             return self::FAILURE;
         }
 

@@ -54,12 +54,16 @@ class EquipmentLoadoutController extends Controller
             'sort' => ['nullable', 'in:name,category,prototype_id'],
             'direction' => ['nullable', 'in:asc,desc'],
             'unique_only' => ['nullable', 'boolean'],
+            'grouped' => ['nullable', 'boolean'],
         ]);
         $source = ForkContext::selected($request, 'equipment');
         if (trim((string) ($filters['q'] ?? '')) === '' && ($filters['category'] ?? '') === '') {
             return response()->json(['items' => [], 'total' => 0, 'shown' => 0, 'source' => $source]);
         }
         $query = EquipmentCatalog::filter(EquipmentCatalog::query($source), $filters, $source);
+        if (! empty($filters['grouped'])) {
+            return response()->json($this->groupedItems($query, $filters, $source));
+        }
         $total = (clone $query)->count();
         $sort = $filters['sort'] ?? 'name';
         $direction = $filters['direction'] ?? 'asc';
@@ -76,6 +80,56 @@ class EquipmentLoadoutController extends Controller
         return response()->json(['items' => $items, 'total' => $total, 'shown' => $items->count(), 'source' => $source, 'unique_only' => (bool) ($filters['unique_only'] ?? false)]);
     }
 
+
+    private const ITEM_COLUMNS = [
+        'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'name_en', 'lang', 'description', 'category',
+        'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url', 'content_hash',
+    ];
+
+    /**
+     * Каталог: один предмет (prototype_id) = одна карточка, версии из форков — вкладки.
+     * Лимит 60 считается по предметам, а не по строкам, чтобы вкладки не обрезались.
+     */
+    private function groupedItems($query, array $filters, ?string $source): array
+    {
+        $sort = $filters['sort'] ?? 'name';
+        $direction = ($filters['direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
+        $total = (clone $query)->distinct()->count('prototype_id');
+        $ids = (clone $query)->reorder()->selectRaw('prototype_id, MIN(name) as sort_name, MIN(category) as sort_category')
+            ->groupBy('prototype_id')
+            ->orderBy($sort === 'prototype_id' ? 'prototype_id' : ($sort === 'category' ? 'sort_category' : 'sort_name'), $direction)
+            ->orderBy('prototype_id')->limit(60)->pluck('prototype_id')->all();
+
+        $registry = config('game_sources', []);
+        $order = EquipmentCatalog::forks($source, $registry) ?? array_keys($registry);
+        $rank = array_flip($order);
+        $rows = $ids === [] ? collect() : EquipmentCatalog::query($source, false)->whereIn('prototype_id', $ids)->get(self::ITEM_COLUMNS);
+
+        $groups = [];
+        foreach ($rows->groupBy('prototype_id') as $protoId => $variants) {
+            // Версии с одинаковым содержимым объединяются в одну вкладку: «RMC14 +2».
+            $tabs = [];
+            $also = [];
+            foreach ($variants->sortBy(fn ($v) => [$rank[$v->source_fork] ?? 999, $v->id]) as $item) {
+                $key = $item->content_hash ?: 'id:'.$item->id;
+                if (isset($tabs[$key])) {
+                    $also[$key][] = ['fork' => $item->source_fork, 'name' => $item->source_name ?: $item->source_fork];
+                    continue;
+                }
+                $item->humanized_stats = GameDataPresenter::componentLines(is_array($item->components) ? $item->components : []);
+                $item->sprite_views = ['item' => $this->spriteCandidatesFor($item, is_string($item->sprite_path) ? $item->sprite_path : '', is_array($item->components['Sprite'] ?? null) ? $item->components['Sprite'] : [])];
+                $item->makeHidden(['components', 'content_hash']);
+                $tabs[$key] = $item;
+            }
+            foreach ($tabs as $key => $tab) $tab->also_in = $also[$key] ?? [];
+            $first = reset($tabs);
+            $groups[$protoId] = ['prototype_id' => $protoId, 'category' => $first->category, 'variants' => array_values($tabs)];
+        }
+        // Порядок карточек соответствует выбранной сортировке.
+        $ordered = array_values(array_filter(array_map(fn ($id) => $groups[$id] ?? null, $ids)));
+
+        return ['groups' => $ordered, 'items' => [], 'total' => $total, 'shown' => count($ordered), 'source' => $source, 'unique_only' => (bool) ($filters['unique_only'] ?? false)];
+    }
 
     private function spriteCandidatesFor(EquipmentItem $item, string $spritePath, array $spriteComponent): array
     {

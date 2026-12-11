@@ -133,8 +133,20 @@ def get_json(url, cache_path=None, headers=None):
             request_headers['Authorization'] = 'Bearer ' + token
     req = urllib.request.Request(url, headers=request_headers)
     try:
-        with urllib.request.urlopen(req, timeout=45) as response:
-            raw = response.read()
+        try:
+            with urllib.request.urlopen(req, timeout=45) as response:
+                raw = response.read()
+        except urllib.error.HTTPError as exc:
+            # Неверный/отозванный токен не должен ломать скан: публичные данные доступны и без него.
+            if exc.code == 401 and 'Authorization' in request_headers:
+                if not getattr(get_json, 'warned_401', False):
+                    print('  WARN: GitHub отклонил GH_TOKEN (401). Продолжаем без токена; проверьте значение токена.', file=sys.stderr, flush=True)
+                    get_json.warned_401 = True
+                del request_headers['Authorization']
+                with urllib.request.urlopen(urllib.request.Request(url, headers=request_headers), timeout=45) as response:
+                    raw = response.read()
+            else:
+                raise
     except urllib.error.HTTPError as exc:
         message = f'GitHub API HTTP {exc.code}: {exc.reason}'
         if exc.headers and exc.headers.get('X-RateLimit-Remaining') == '0':

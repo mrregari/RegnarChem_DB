@@ -22,13 +22,13 @@ final class EquipmentCatalog
         return $forks;
     }
 
-    public static function query(?string $source): Builder
+    public static function query(?string $source, bool $collapse = true): Builder
     {
         $forks = self::forks($source, config('game_sources', []));
         return EquipmentItem::query()
             ->when($forks !== null, fn ($q) => $q->whereIn('source_fork', $forks))
             // «Все форки»: одинаковые предметы (тот же prototype_id и отпечаток) показываем один раз.
-            ->when($forks === null, fn ($q) => $q->whereNotExists(function ($sub): void {
+            ->when($forks === null && $collapse, fn ($q) => $q->whereNotExists(function ($sub): void {
                 $sub->from('equipment_items as dup')->selectRaw('1')
                     ->whereColumn('dup.prototype_id', 'equipment_items.prototype_id')
                     ->whereColumn('dup.content_hash', 'equipment_items.content_hash')

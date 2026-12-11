@@ -150,6 +150,47 @@
         color: var(--text, #d4e6e6);
         line-height: 1.6;
     }
+    /* Версии предмета из разных форков: вкладки в виде папок. */
+    .equipment-tabs {
+        display: flex;
+        gap: 3px;
+        margin: 0 0 -1px;
+        padding-left: 0.4rem;
+        overflow-x: auto;
+        scrollbar-width: thin;
+    }
+    .equipment-tab {
+        /* Ширина фиксирована (11rem), но при большом числе вкладок они сжимаются до 5.5rem, затем появляется прокрутка. */
+        flex: 0 1 11rem;
+        min-width: 5.5rem;
+        padding: 0.45rem 0.8rem;
+        border: 1px solid var(--line, #344);
+        border-bottom: 0;
+        border-radius: 8px 8px 0 0;
+        background: rgba(255, 255, 255, 0.03);
+        color: inherit;
+        font: inherit;
+        font-size: var(--fs-sm);
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        opacity: 0.7;
+        cursor: pointer;
+    }
+    .equipment-tab:hover { opacity: 1; }
+    .equipment-tab[aria-selected='true'] {
+        position: relative;
+        z-index: 1;
+        opacity: 1;
+        background: #141c22;
+        box-shadow: 0 1px 0 #141c22;
+    }
+    .equipment-tab:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+    .equipment-group > div:last-child > .equipment-card {
+        border-top-left-radius: 0;
+        background: #141c22;
+    }
     @media (max-width: 650px) {
         .equipment-toolbar {
             grid-template-columns: 1fr;
@@ -195,8 +236,11 @@
             equipment: 'Прочее'
         };
         function summary(item) {
-            const parts = Array.isArray(item.humanized_stats) ? item.humanized_stats : [];
-            if (item.slots?.length) parts.push('Слоты экипировки: ' + item.slots.join(', '));
+            let parts = Array.isArray(item.humanized_stats) ? [...item.humanized_stats] : [];
+            if (item.slots?.length) {
+                parts = parts.filter((line) => !line.startsWith('Слоты экипировки:'));
+                parts.push('Слоты экипировки: ' + [...item.slots].sort().join(', '));
+            }
             if (item.tags?.length) parts.push('Теги предмета: ' + item.tags.join(', '));
             return [...new Set(parts)].join('\n');
         }
@@ -284,6 +328,47 @@
             el.append(actions);
             return el;
         }
+        function group(g) {
+            const variants = g.variants || [];
+            if (variants.length === 1) return card(variants[0]);
+            const wrap = document.createElement('div');
+            wrap.className = 'equipment-group';
+            const tabs = document.createElement('div');
+            tabs.className = 'equipment-tabs';
+            tabs.setAttribute('role', 'tablist');
+            const holder = document.createElement('div');
+            const buttons = variants.map((v, i) => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'equipment-tab';
+                b.setAttribute('role', 'tab');
+                const extra = (v.also_in || []).length;
+                b.textContent = (v.source_name || v.source_fork) + (extra ? ' +' + extra : '');
+                b.title = [v.source_name || v.source_fork, ...(v.also_in || []).map((x) => x.name)].join('\n');
+                b.addEventListener('click', () => show(i));
+                b.addEventListener('keydown', (e) => {
+                    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+                    if (!step) return;
+                    e.preventDefault();
+                    const n = (i + step + variants.length) % variants.length;
+                    show(n);
+                    buttons[n].focus();
+                });
+                return b;
+            });
+            function show(index) {
+                buttons.forEach((b, i) => {
+                    b.setAttribute('aria-selected', i === index ? 'true' : 'false');
+                    b.tabIndex = i === index ? 0 : -1;
+                });
+                holder.replaceChildren(card(variants[index]));
+                holder.setAttribute('role', 'tabpanel');
+            }
+            tabs.append(...buttons);
+            wrap.append(tabs, holder);
+            show(0);
+            return wrap;
+        }
         let timer,
             requestId = 0;
         async function search() {
@@ -309,26 +394,28 @@
                 url.searchParams.set('sort', sortBy);
                 url.searchParams.set('direction', direction);
                 if (unique.checked) url.searchParams.set('unique_only', '1');
+                url.searchParams.set('grouped', '1');
                 const response = await fetch(url, { headers: { Accept: 'application/json' } });
                 if (!response.ok) throw new Error('HTTP ' + response.status);
                 const data = await response.json();
                 if (currentRequest !== requestId) return;
+                const groups = data.groups || [];
                 count.textContent =
-                    'Найдено: ' +
-                    (data.total ?? data.items.length) +
+                    'Найдено предметов: ' +
+                    (data.total ?? groups.length) +
                     '. Показано: ' +
-                    (data.shown ?? data.items.length) +
+                    (data.shown ?? groups.length) +
                     ' (лимит 60).' +
                     (unique.checked ? ' Уникальные для форка.' : '');
                 results.replaceChildren();
-                if (!data.items.length) {
+                if (!groups.length) {
                     const empty = document.createElement('div');
                     empty.className = 'panel muted';
                     empty.textContent = 'Предметы не найдены. Проверь синхронизацию и выбранный форк.';
                     results.append(empty);
                     return;
                 }
-                data.items.forEach((item) => results.append(card(item)));
+                groups.forEach((g) => results.append(group(g)));
             } catch (e) {
                 if (currentRequest !== requestId) return;
                 results.textContent =
