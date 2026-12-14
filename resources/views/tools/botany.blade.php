@@ -22,7 +22,8 @@
 <div class="grid">
     @forelse($reagents as $reagent)
         @php($plant = \App\Support\ReagentEffectPresenter::plantEffects($reagent))
-        <a class="card reagent-card" href="{{ route('reagents.show', ['reagent' => $reagent->id, 'context' => 'botany']) }}">
+        <article class="card reagent-card">
+            <a class="reagent-card-link" href="{{ route('reagents.show', ['reagent' => $reagent->id, 'context' => 'botany']) }}">
             <div class="card-top">
                 <span class="tag">{{ $reagent->category?->name ?? 'Реагент' }}</span>
                 <span class="color-dot" style="background:{{ $reagent->color ?: '#7bd6df' }}"></span>
@@ -31,7 +32,8 @@
             <p class="muted">Источник: {{ $reagent->source_fork ?? "не указан" }}</p>
             <p>{{ Str::limit($reagent->description, 160) }}</p>
             @include('reagents.partials.effect-chips', ['chips' => $plant, 'heading' => 'ЭФФЕКТЫ НА РАСТЕНИЯ', 'emptyMessage' => 'Подробные эффекты на растения не подтверждены в импорте.'])
-        </a>
+            </a>
+        </article>
     @empty
         <div class="panel empty-state">
             <h3>Подходящие данные не найдены</h3>
@@ -40,4 +42,19 @@
     @endforelse
 </div>
 <div class="pagination">{{ $reagents->links() }}</div>
+<div class="reagent-drawer-overlay" id="reagent-drawer-overlay" hidden></div>
+<aside class="reagent-drawer" id="reagent-drawer" role="dialog" aria-modal="true" aria-label="Карточка реагента" aria-hidden="true">
+    <div class="reagent-drawer-bar">
+        <a class="button button-outline button-small" id="reagent-drawer-full" href="#">Открыть отдельно ↗</a>
+        <button type="button" class="button button-outline button-small" id="reagent-drawer-close" aria-label="Закрыть">✕ Закрыть</button>
+    </div>
+    <div class="reagent-drawer-body" id="reagent-drawer-body"></div>
+</aside>
+@push('scripts')
+    @vite('resources/js/pages/reagent-drawer.js')
+@endpush
+<style>
+    .reagent-card-link { display: block; color: inherit; text-decoration: none; }
+    .reagent-card-link:hover h3 { text-decoration: underline; }
+</style>
 @endsection
