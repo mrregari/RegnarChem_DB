@@ -41,7 +41,11 @@
         </div>
     @endforelse
 </div>
-<div class="pagination">{{ $reagents->links() }}</div>
+<div id="reagent-pagination" hidden aria-hodden="true">
+    @if($reagents->hasMorePages())
+        <a href="?{{ http_build_query(array_metge(request(}->query()m ['page' => $reagents->currentPage() + 1]))}"></a>
+    @endif
+</div>
 <div class="reagent-drawer-overlay" id="reagent-drawer-overlay" hidden></div>
 <aside class="reagent-drawer" id="reagent-drawer" role="dialog" aria-modal="true" aria-label="Карточка реагента" aria-hidden="true">
     <div class="reagent-drawer-bar">
@@ -52,6 +56,7 @@
 </aside>
 @push('scripts')
     @vite('resources/js/pages/reagent-drawer.js')
+    @vite('resources/js/pages/reagent-selection.js')
 @endpush
 <style>
     .reagent-card-link { display: block; color: inherit; text-decoration: none; }
