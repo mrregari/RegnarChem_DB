@@ -10,6 +10,7 @@ fi
 php -r 'if (!extension_loaded("pdo_sqlite") || !extension_loaded("mbstring")) { fwrite(STDERR, "Требуются pdo_sqlite и mbstring.\n"); exit(1); }'
 composer check-platform-reqs
 npm run build
+npm run check:minified
 # Кэш конфигурации может содержать рабочий адрес БД; проверяем, что тесты используют память.
 php artisan config:clear
 APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DATABASE_URL= DB_URL= DATA_AUTO_UPDATE=false php artisan test

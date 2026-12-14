@@ -47,7 +47,7 @@
 </form>
 @endsection
 @push('scripts')
-    <script src="{{ asset('js/loadout-editor.js') }}" defer></script>
+    <script src="{{ asset('js/loadout-editor.min.js') }}" defer></script>
 @endpush
 <style>
     .loadout-edit-rows,

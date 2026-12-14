@@ -234,5 +234,5 @@
 </style>
 
 @push('scripts')
-    <script src="{{ asset('js/reagents.js') }}" defer></script>
+    <script src="{{ asset('js/reagents.min.js') }}" defer></script>
 @endpush

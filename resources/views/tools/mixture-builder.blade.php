@@ -78,5 +78,5 @@
 </section>
 @endsection
 @push('scripts')
-<script src="{{ asset('js/mixture-builder.js') }}" defer></script>
+<script src="{{ asset('js/mixture-builder.min.js') }}" defer></script>
 @endpush
