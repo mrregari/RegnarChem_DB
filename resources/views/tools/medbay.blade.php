@@ -3,7 +3,7 @@
 @section('content')
 <section class="hero compact-hero">
     <div class="eyebrow">[06] // MEDICAL ANALYSIS</div>
-    <h1>What Heals?<span class="accent"></span></h1>
+    <h1>Медбей<span class="accent"></span></h1>
     <p class="lead">Подбор лечебных реагентов по фактическим эффектам. Источник химии: {{ $sourceName }}.</p>
 </section>
 
@@ -41,7 +41,7 @@
 </form>
 
 @if($speciesOptions === [])
-    <p class="notice">Данные физиологии видов пока не импортированы. Запусти обновление химии, чтобы загрузить список видов и их органов.</p>
+    <p class="notice">Данные в данный момент действительны только для расы Человек</p>
 @else
     <p class="medbay-hint">Фильтр по виду показывает только реагенты с явно извлечёнными условиями для органов этого вида. Отсутствие таких данных не означает совместимость или противопоказание.</p>
 @endif

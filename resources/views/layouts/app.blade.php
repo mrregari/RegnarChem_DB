@@ -17,14 +17,14 @@
             </a>
             <div class="nav-links">
                 <a href="{{ route('reagents.index') }}" @if(request()->routeIs('reagents.*', 'home')) aria-current="page" @endif>Химикаты</a>
-                <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a>
+                <!-- <a href="{{ route('reactions.index') }}" @if(request()->routeIs('reactions.*')) aria-current="page" @endif>Калькулятор</a> -->
                 <a href="{{ route('loadouts.index') }}" @if(request()->routeIs('loadouts.*')) aria-current="page" @endif>Билды</a>
                 <a href="{{ route('equipment-items.index') }}" @if(request()->routeIs('equipment-items.*')) aria-current="page" @endif>Предметы</a>
-                <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a>
-                <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a>
+                <!-- <a href="{{ route('tools.botany') }}" @if(request()->routeIs('tools.botany')) aria-current="page" @endif>Ботаника</a> -->
+                <!-- <a href="{{ route('tools.medbay') }}" @if(request()->routeIs('tools.medbay')) aria-current="page" @endif>Медбей</a> -->
                 <a href="{{ route('tools.maps') }}" @if(request()->routeIs('tools.maps')) aria-current="page" @endif>Карты</a>
-                <a href="{{ route('tools.trees') }}" @if(request()->routeIs('tools.trees')) aria-current="page" @endif>Деревья</a>
-                <a href="{{ route('tools.antag') }}" @if(request()->routeIs('tools.antag')) aria-current="page" @endif>Антагонист</a>
+                <!-- <a href="{{ route('tools.trees') }}" @if(request()->routeIs('tools.trees')) aria-current="page" @endif>Синтез</a> -->
+                <!-- <a href="{{ route('tools.antag') }}" @if(request()->routeIs('tools.antag')) aria-current="page" @endif>Антагонист</a> -->
                 <a href="{{ route('tools.mixture') }}" @if(request()->routeIs('tools.mixture')) aria-current="page" @endif>Сборщик смесей</a>
                 <a href="{{ route('tools.ordnance') }}" @if(request()->routeIs('tools.ordnance')) aria-current="page" @endif>Взрывчатка</a>
                 @auth
@@ -101,12 +101,12 @@
                         <a href="{{ route('reactions.index') }}">⚗ Калькулятор рецептов</a>
                         <a href="{{ route('equipment-items.index') }}">▣ Каталог брони и оружия</a>
                         <a href="{{ route('loadouts.index') }}">⌘ Сохранённые билды</a>
-                        <a href="{{ route('tools.trees') }}">⌘ Деревья синтеза</a>
+                        <a href="{{ route('tools.trees') }}">⌘ Цепочки синтеза</a>
                         <a href="{{ route('tools.botany') }}">♧ Ботаника</a>
-                        <a href="{{ route('tools.medbay') }}">＋ What Heals? / Медбей</a>
-                        <a href="{{ route('tools.antag') }}">☠ Антагонист</a>
-                        <a href="{{ route('tools.maps') }}">▦ Карта предметов</a>
-                        <a href="{{ route('tools.ordnance') }}">◉ Ордна́нс / взрывчатка</a>
+                        <a href="{{ route('tools.medbay') }}">＋ Медбей</a>
+                        <!-- <a href="{{ route('tools.antag') }}">☠ Антагонист</a> -->
+                        <a href="{{ route('tools.maps') }}">▦ Карты</a>
+                        <a href="{{ route('tools.ordnance') }}">◉ Взрывчатка</a>
                     </div>
                     <div class="sidebar-foot">Локальная база · фильтр хранится отдельно для каждой вкладки</div>
                 </aside>

@@ -15,10 +15,6 @@
         <a class="button button-outline" href="{{ route('tools.botany') }}">Сбросить</a>
     @endif
 </form>
-<div class="tool-callout">
-    <strong>Как читать результаты</strong>
-    <span>Эффекты отображаются из данных реагента, загруженных из прототипов SS14. Если в исходном JSON нет подробных полей ботаники, карточка не будет выдумывать значения.</span>
-</div>
 <div class="grid">
     @forelse($reagents as $reagent)
         @php($plant = \App\Support\ReagentEffectPresenter::plantEffects($reagent))
