@@ -110,17 +110,7 @@
       return { blast, fire, shrapnel, dealt, state };
     },
 
-    /** Показатели для осей поверхности смесей. */
-    METRICS: {
-      power: { label: 'Мощность', get: s => s.power },
-      falloff: { label: 'Спад волны', get: s => s.falloff },
-      blastRadius: { label: 'Радиус волны (клеток)', get: s => s.hasBlast ? s.blastRadius : 0 },
-      epicenter: { label: 'Урон в эпицентре', get: s => s.epicenter },
-      shards: { label: 'Осколки', get: s => s.shards },
-      fireIntensity: { label: 'Интенсивность огня', get: s => s.fireIntensity },
-      fireDuration: { label: 'Длительность горения (с)', get: s => s.fireDuration },
-      reach: { label: 'Охват огня (клеток)', get: s => s.reach },
-    },
+
   };
 
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\EquipmentLoadout;
 use App\Models\Reagent;
+use App\Models\OrdnanceRecipe;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,8 +17,18 @@ class FavoriteController extends Controller
         $ids = DB::table('favorites')->where('user_id', $request->user()->id);
         $reagents = Reagent::where('status', 'published')->whereIn('id', (clone $ids)->whereNotNull('reagent_id')->select('reagent_id'))->get();
         $loadouts = EquipmentLoadout::where('status', 'published')->whereIn('id', (clone $ids)->whereNotNull('equipment_loadout_id')->select('equipment_loadout_id'))->get();
+        $ordnanceRecipes = OrdnanceRecipe::query()
+            ->with('user:id,name')
+            ->withCount('ratings')
+            ->withAvg('ratings', 'rating')
+            ->whereHas('favorites', fn ($query) => $query->where('user_id', $request->user()->id))
+            ->where(fn ($query) => $query->where('visibility', 'public')->orWhere('user_id', $request->user()->id))
+            ->latest()
+            ->get();
 
-        return view('favorites.index', compact('reagents', 'loadouts'));
+        $ordnanceNames = json_decode(file_get_contents(resource_path('data/ordnance/names_ru.json')), true, 512, JSON_THROW_ON_ERROR)['reagents'] ?? [];
+
+        return view('favorites.index', compact('reagents', 'loadouts', 'ordnanceRecipes', 'ordnanceNames'));
     }
 
     public function toggle(Request $request, string $type, int $id): RedirectResponse

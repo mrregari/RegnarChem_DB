@@ -9,16 +9,19 @@
     if (!form || !grid || !pagination) return;
 
     let requestId = 0;
+    let filterTimer;
 
     async function filterCatalog(url, addHistory = true) {
         const currentRequest = ++requestId;
+        // Инвалидируем незавершённую подгрузку старой выдачи до начала нового поиска.
+        document.dispatchEvent(new Event('reagent:filters-loading'));
 
         if (status) {
             status.textContent = 'Обновляю каталог…';
         }
 
         try {
-            const nextUrl = new URL(link.href, window.location.href);
+            const nextUrl = new URL(url, window.location.href);
 
             nextUrl.protocol = window.location.protocol;
             nextUrl.host = window.location.host;
@@ -72,8 +75,8 @@
                     'Прокрути вниз — каталог подгрузит следующую страницу.';
             }
 
-            if (addHistory) {
-                history.pushState({}, '', url);
+            if (addHistory && nextUrl.href !== window.location.href) {
+                history.pushState({}, '', nextUrl.href);
             }
 
             // Сообщаем скрипту бесконечной прокрутки,
@@ -81,6 +84,8 @@
             document.dispatchEvent(new Event('reagent:filters-updated'));
 
         } catch (error) {
+            if (currentRequest !== requestId) return;
+            document.dispatchEvent(new Event('reagent:filters-failed'));
             console.error('Ошибка обновления каталога:', error);
 
             if (status) {
@@ -93,6 +98,7 @@
     // Поиск и фильтрация
     form.addEventListener('submit', event => {
         event.preventDefault();
+        clearTimeout(filterTimer);
 
         const params = new URLSearchParams(new FormData(form));
         const url = form.action + '?' + params.toString();
@@ -100,36 +106,48 @@
         filterCatalog(url);
     });
 
+    // Поиск обновляется автоматически только при изменении именованных полей формы.
+    form.addEventListener('input', event => {
+        if (event.target.name !== 'q') return;
+        clearTimeout(filterTimer);
+        ++requestId;
+        document.dispatchEvent(new Event('reagent:filters-loading'));
+        filterTimer = setTimeout(() => form.requestSubmit(), 300);
+    });
+    form.addEventListener('change', event => {
+        if (event.target.matches('select, input[type="checkbox"]')) form.requestSubmit();
+    });
+    const fallback = form.querySelector('[data-auto-filter-fallback]');
+    if (fallback) fallback.hidden = true;
+
     // Сброс фильтров
     const resetLink = form.querySelector('a.button-outline');
 
     resetLink?.addEventListener('click', event => {
         event.preventDefault();
 
-        form.querySelector('[name="q"]').value = '';
-        form.querySelector('[name="category"]').value = '';
-        form.querySelector('[name="sort"]').value = 'name';
-        form.querySelector('[name="direction"]').value = 'asc';
-        form.querySelector('[name="show_empty"]').checked = false;
-        form.querySelector('[name="unique_only"]').checked = false;
+        syncFields(new URLSearchParams());
 
         form.requestSubmit();
     });
 
-    // Кнопки «Назад» и «Вперёд» браузера
-    window.addEventListener('popstate', () => {
-        const params = new URL(location.href).searchParams;
-
+    function syncFields(params) {
+        const defaults = { sort: 'priority', direction: 'asc' };
         for (const field of form.elements) {
             if (!field.name) continue;
-
             if (field.type === 'checkbox') {
-                field.checked = params.has(field.name);
+                field.checked = params.get(field.name) === '1';
             } else {
-                field.value = params.get(field.name) || '';
+                field.value = params.get(field.name) || defaults[field.name] || '';
             }
         }
 
+    }
+
+    // Кнопки «Назад» и «Вперёд» браузера
+    window.addEventListener('popstate', () => {
+        clearTimeout(filterTimer);
+        syncFields(new URL(location.href).searchParams);
         filterCatalog(location.href, false);
     });
 })();

@@ -15,3 +15,17 @@ storage/framework/views/*
 
 Dockerfile
 docker-compose.yml
+
+# Исключаем локальные данные и временные файлы из образа.
+vendor.zip
+/cache
+**/__pycache__
+*.pyc
+*.patch
+public/hot
+public/storage
+bootstrap/cache/*.php
+storage/app/reagent-audit-*.json
+storage/app/equipment-preview-*.json
+storage/app/equipment-items.json
+storage/app/extractors/*

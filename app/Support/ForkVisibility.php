@@ -7,9 +7,9 @@ use Illuminate\Database\Eloquent\Builder;
 final class ForkVisibility
 {
     /**
-     * A selected derivative fork sees its own prototypes, parent-fork prototypes,
-     * and unchanged vanilla prototypes. Vanilla prototypes explicitly blocked by
-     * the selected fork are excluded. A fork selector is not a hard ownership filter.
+     * Выбранный форк видит свои записи, прототипы родителей и базовой игры.
+     * Явные блокировки действуют для всех источников, включая родителей.
+     * Выбор форка не ограничивает каталог только его собственными записями.
      */
     public static function apply(Builder $query, ?string $source, string $table): Builder
     {
@@ -38,15 +38,12 @@ final class ForkVisibility
             }
 
             $visible->orWhereJsonContains($table.'.also_in', $source);
-            $visible->orWhere(function (Builder $vanilla) use ($source, $table) {
-                $statusPath = $table.'.fork_status->'.$source;
-                $vanilla->where($table.'.source_fork', 'vanilla')
-                    ->where(function (Builder $status) use ($statusPath, $table) {
-                        $status->whereNull($table.'.fork_status')
-                            ->orWhereNull($statusPath)
-                            ->orWhere($statusPath, '!=', 'blocked');
-                    });
-            });
+            $visible->orWhere($table.'.source_fork', 'vanilla');
+        })->where(function (Builder $status) use ($source, $table) {
+            $statusPath = $table.'.fork_status->'.$source;
+            $status->whereNull($table.'.fork_status')
+                ->orWhereNull($statusPath)
+                ->orWhere($statusPath, '!=', 'blocked');
         });
     }
 }

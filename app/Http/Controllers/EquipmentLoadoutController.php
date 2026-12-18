@@ -7,6 +7,7 @@ use App\Models\EquipmentLoadout;
 use App\Models\EquipmentItem;
 use App\Support\GameDataPresenter;
 use App\Support\ForkContext;
+use App\Support\EquipmentCatalog;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,9 +31,7 @@ class EquipmentLoadoutController extends Controller
     public function create(): View
     {
         $categories = Category::where('type', 'equipment')->orderBy('name')->get();
-        $equipmentCount = EquipmentItem::query()
-            ->when(session('selected_equipment_source'), fn ($query, $source) => $query->where('source_fork', $source))
-            ->count();
+        $equipmentCount = EquipmentCatalog::query(ForkContext::selected(request(), 'equipment'))->count();
 
         return view('loadouts.create', compact('categories', 'equipmentCount'));
     }
@@ -40,8 +39,7 @@ class EquipmentLoadoutController extends Controller
     public function catalog(Request $request): View
     {
         $source = ForkContext::selected($request, 'equipment');
-        $visibleForks = $this->visibleEquipmentForks($source);
-        $base = EquipmentItem::query()->when($visibleForks !== null, fn ($query) => $query->whereIn('source_fork', $visibleForks));
+        $base = EquipmentCatalog::query($source);
         $totalItems = (clone $base)->count();
         $categoryCounts = (clone $base)->select('category', DB::raw('COUNT(*) as total'))->groupBy('category')->orderBy('category')->pluck('total', 'category');
         $forkCounts = EquipmentItem::query()->select('source_fork', DB::raw('COUNT(*) as total'))->groupBy('source_fork')->orderBy('source_fork')->pluck('total', 'source_fork');
@@ -56,37 +54,26 @@ class EquipmentLoadoutController extends Controller
             'sort' => ['nullable', 'in:name,category,prototype_id'],
             'direction' => ['nullable', 'in:asc,desc'],
             'unique_only' => ['nullable', 'boolean'],
+            'grouped' => ['nullable', 'boolean'],
         ]);
         $source = ForkContext::selected($request, 'equipment');
-        if (($filters['q'] ?? '') === '' && ($filters['category'] ?? '') === '') return response()->json(['items' => []]);
-        $visibleForks = $this->visibleEquipmentForks($source);
-        $baseQuery = EquipmentItem::query()
-            ->when($visibleForks !== null, fn ($query) => $query->whereIn('source_fork', $visibleForks))
-            ->when(($filters['unique_only'] ?? false) && $source && $source !== 'vanilla', function ($query) use ($source) {
-                $query->whereNotIn('prototype_id', EquipmentItem::query()->select('prototype_id')->where('source_fork', 'vanilla'));
-            });
-        $total = (clone $baseQuery)
-            ->when(($filters['q'] ?? '') !== '', function ($query) use ($filters) {
-                $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $filters['q']).'%';
-                $query->where(fn ($search) => $search->where('name', 'like', $term)->orWhere('prototype_id', 'like', $term)->orWhere('description', 'like', $term));
-            })
-            ->when(($filters['category'] ?? '') !== '', fn ($query) => $query->where('category', $filters['category']))->count();
+        if (trim((string) ($filters['q'] ?? '')) === '' && ($filters['category'] ?? '') === '') {
+            return response()->json(['items' => [], 'total' => 0, 'shown' => 0, 'source' => $source]);
+        }
+        $query = EquipmentCatalog::filter(EquipmentCatalog::query($source), $filters, $source);
+        if (! empty($filters['grouped'])) {
+            return response()->json($this->groupedItems($query, $filters, $source));
+        }
+        $total = (clone $query)->count();
         $sort = $filters['sort'] ?? 'name';
         $direction = $filters['direction'] ?? 'asc';
-        $items = $baseQuery
-            ->when(($filters['q'] ?? '') !== '', function ($query) use ($filters) {
-                $term = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $filters['q']).'%';
-                $query->where(function ($search) use ($term) {
-                    $search->where('name', 'like', $term)->orWhere('prototype_id', 'like', $term)->orWhere('description', 'like', $term);
-                });
-            })
-            ->when(($filters['category'] ?? '') !== '', fn ($query) => $query->where('category', $filters['category']))
-            ->orderByRaw($source ? 'CASE WHEN source_fork = ? THEN 0 ELSE 1 END' : 'CASE WHEN source_fork = \'vanilla\' THEN 0 ELSE 1 END', $source ? [$source] : [])
-            ->orderBy('category')->orderBy('name')->limit(60)->get([
-                'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'description', 'category', 'sprite_path', 'slots', 'tags', 'components', 'source_url'
+        $items = $query->orderBy($sort, $direction)
+            ->orderByRaw('CASE WHEN source_fork = ? THEN 0 ELSE 1 END', [$source ?? 'vanilla'])
+            ->orderBy('id')->limit(60)->get([
+                'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'name_en', 'lang', 'description', 'category', 'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url'
             ])->map(function (EquipmentItem $item): EquipmentItem {
-                $item->humanized_stats = GameDataPresenter::componentLines($item->components);
-                $item->sprite_views = ['item' => $this->spriteCandidatesFor($item, is_string($item->sprite_path) ? $item->sprite_path : '', $item->components['Sprite'] ?? [])];
+                $item->humanized_stats = GameDataPresenter::componentLines(is_array($item->components) ? $item->components : []);
+                $item->sprite_views = ['item' => $this->spriteCandidatesFor($item, is_string($item->sprite_path) ? $item->sprite_path : '', is_array($item->components['Sprite'] ?? null) ? $item->components['Sprite'] : [])];
                 return $item;
             });
 
@@ -94,21 +81,54 @@ class EquipmentLoadoutController extends Controller
     }
 
 
-    /** Return the selected fork lineage plus vanilla; null means search every fork. */
-    private function visibleEquipmentForks(?string $source): ?array
+    private const ITEM_COLUMNS = [
+        'id', 'source_fork', 'source_name', 'prototype_id', 'name', 'name_en', 'lang', 'description', 'category',
+        'sprite_path', 'slots', 'tags', 'components', 'source_file', 'source_url', 'content_hash',
+    ];
+
+    /**
+     * Каталог: один предмет (prototype_id) = одна карточка, версии из форков — вкладки.
+     * Лимит 60 считается по предметам, а не по строкам, чтобы вкладки не обрезались.
+     */
+    private function groupedItems($query, array $filters, ?string $source): array
     {
-        if (!$source || $source === 'all') return null;
+        $sort = $filters['sort'] ?? 'name';
+        $direction = ($filters['direction'] ?? 'asc') === 'desc' ? 'desc' : 'asc';
+        $total = (clone $query)->distinct()->count('prototype_id');
+        $ids = (clone $query)->reorder()->selectRaw('prototype_id, MIN(name) as sort_name, MIN(category) as sort_category')
+            ->groupBy('prototype_id')
+            ->orderBy($sort === 'prototype_id' ? 'prototype_id' : ($sort === 'category' ? 'sort_category' : 'sort_name'), $direction)
+            ->orderBy('prototype_id')->limit(60)->pluck('prototype_id')->all();
+
         $registry = config('game_sources', []);
-        $forks = [];
-        $cursor = $source;
-        $seen = [];
-        while ($cursor && isset($registry[$cursor]) && !isset($seen[$cursor])) {
-            $seen[$cursor] = true;
-            $forks[] = $cursor;
-            $cursor = $registry[$cursor]['parent_fork'] ?? null;
+        $order = EquipmentCatalog::forks($source, $registry) ?? array_keys($registry);
+        $rank = array_flip($order);
+        $rows = $ids === [] ? collect() : EquipmentCatalog::query($source, false)->whereIn('prototype_id', $ids)->get(self::ITEM_COLUMNS);
+
+        $groups = [];
+        foreach ($rows->groupBy('prototype_id') as $protoId => $variants) {
+            // Версии с одинаковым содержимым объединяются в одну вкладку: «RMC14 +2».
+            $tabs = [];
+            $also = [];
+            foreach ($variants->sortBy(fn ($v) => [$rank[$v->source_fork] ?? 999, $v->id]) as $item) {
+                $key = $item->content_hash ?: 'id:'.$item->id;
+                if (isset($tabs[$key])) {
+                    $also[$key][] = ['fork' => $item->source_fork, 'name' => $item->source_name ?: $item->source_fork];
+                    continue;
+                }
+                $item->humanized_stats = GameDataPresenter::componentLines(is_array($item->components) ? $item->components : []);
+                $item->sprite_views = ['item' => $this->spriteCandidatesFor($item, is_string($item->sprite_path) ? $item->sprite_path : '', is_array($item->components['Sprite'] ?? null) ? $item->components['Sprite'] : [])];
+                $item->makeHidden(['components', 'content_hash']);
+                $tabs[$key] = $item;
+            }
+            foreach ($tabs as $key => $tab) $tab->also_in = $also[$key] ?? [];
+            $first = reset($tabs);
+            $groups[$protoId] = ['prototype_id' => $protoId, 'category' => $first->category, 'variants' => array_values($tabs)];
         }
-        if (!in_array('vanilla', $forks, true)) $forks[] = 'vanilla';
-        return array_values(array_unique($forks));
+        // Порядок карточек соответствует выбранной сортировке.
+        $ordered = array_values(array_filter(array_map(fn ($id) => $groups[$id] ?? null, $ids)));
+
+        return ['groups' => $ordered, 'items' => [], 'total' => $total, 'shown' => count($ordered), 'source' => $source, 'unique_only' => (bool) ($filters['unique_only'] ?? false)];
     }
 
     private function spriteCandidatesFor(EquipmentItem $item, string $spritePath, array $spriteComponent): array
@@ -165,13 +185,13 @@ class EquipmentLoadoutController extends Controller
             ]);
             foreach ($data['items'] as $itemData) {
                 if (! empty($itemData['equipment_item_id'])) {
-                    $catalogItem = EquipmentItem::find($itemData['equipment_item_id']);
-                    if (! $catalogItem) throw ValidationException::withMessages(['items' => 'Один из предметов больше не существует в каталоге.']);
+                    // Применяем те же правила видимости, что в каталоге и конструкторе.
                     $selectedSource = ForkContext::selected(request(), 'equipment');
-                    if ($selectedSource && $catalogItem->source_fork !== $selectedSource) {
+                    $catalogItem = EquipmentCatalog::query($selectedSource)->find($itemData['equipment_item_id']);
+                    if (! $catalogItem) {
                         throw ValidationException::withMessages(['items' => 'Предмет не относится к выбранному игровому форку. Обнови страницу и выбери предмет заново.']);
                     }
-                    $itemData['item_name'] = $catalogItem->name.' ['.$catalogItem->prototype_id.']';
+                    $itemData['item_name'] = mb_substr($catalogItem->name.' ['.$catalogItem->prototype_id.']', 0, 255);
                 }
                 $loadout->items()->create($itemData);
             }

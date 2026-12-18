@@ -72,7 +72,7 @@ class SyncChemistry extends Command
                         'fork_status' => is_array($reagent['forkStatus'] ?? null) ? $reagent['forkStatus'] : null,
                         'also_in' => is_array($reagent['alsoIn'] ?? null) ? array_values($reagent['alsoIn']) : null,
                         'recipe_data' => is_array($reagent['recipe'] ?? null) ? $reagent['recipe'] : null,
-                        'extra_data' => array_diff_key($reagent, array_flip(['id', 'name', 'nameRu', 'desc', 'descRu', 'category', 'source', 'color', 'recipe', 'effects', 'forkStatus', 'alsoIn'])),
+                        'extra_data' => array_diff_key($reagent, array_flip(['id', 'desc', 'descRu', 'category', 'source', 'color', 'recipe', 'effects', 'forkStatus', 'alsoIn'])),
                         'user_id' => $author->id, 'status' => 'published',
                     ]);
                     $ids[$upstreamId] = $model->id;
@@ -95,15 +95,21 @@ class SyncChemistry extends Command
                         continue;
                     }
                     $ingredients = [];
+                    $catalysts = [];
+                    $invalidReactants = false;
                     foreach ($reactants as $id => $reactant) {
-                        if (! isset($ids[$id]) || ! is_array($reactant) || ! empty($reactant['catalyst'])
+                        if (! isset($ids[$id]) || ! is_array($reactant)
                             || ! is_numeric($reactant['amount'] ?? null) || (float) $reactant['amount'] <= 0) {
-                            $ingredients = [];
+                            $invalidReactants = true;
                             break;
                         }
-                        $ingredients[$ids[$id]] = (float) $reactant['amount'];
+                        if (! empty($reactant['catalyst'])) {
+                            $catalysts[$ids[$id]] = (float) $reactant['amount'];
+                        } else {
+                            $ingredients[$ids[$id]] = (float) $reactant['amount'];
+                        }
                     }
-                    if ($ingredients === []) {
+                    if ($invalidReactants || ($ingredients === [] && $catalysts === [])) {
                         $skipped++;
                         continue;
                     }
@@ -116,7 +122,7 @@ class SyncChemistry extends Command
                         'fork_status' => is_array($reaction['forkStatus'] ?? null) ? $reaction['forkStatus'] : null,
                         'fork_notes' => is_array($reaction['forkNotes'] ?? null) ? $reaction['forkNotes'] : null,
                         'also_in' => is_array($reaction['alsoIn'] ?? null) ? array_values($reaction['alsoIn']) : null,
-                        'extra_data' => array_intersect_key($reaction, array_flip(['minTemp', 'maxTemp', 'mixer', 'impact', 'priority', 'products', 'effects'])),
+                        'extra_data' => array_intersect_key($reaction, array_flip(['minTemp', 'maxTemp', 'mixer', 'impact', 'priority', 'products', 'effects'])) + ['catalysts' => $catalysts],
                         'user_id' => $author->id, 'status' => 'published',
                     ]);
                     $reactionCount++;
@@ -130,6 +136,11 @@ class SyncChemistry extends Command
             return self::FAILURE;
         }
 
+        \Illuminate\Support\Facades\Cache::forever(
+            'medbay_species_physiology',
+            is_array($data['species']['physiology'] ?? null) ? $data['species']['physiology'] : []
+        );
+
         $this->info("Импортировано реагентов: {$reagentCount}; реакций: {$reactionCount}; пропущено: {$skipped}.");
 
         DataFreshness::markSuccess('chemistry', (int) filemtime($path));
@@ -137,7 +148,7 @@ class SyncChemistry extends Command
         return self::SUCCESS;
     }
 
-    /** Build a readable effect summary from structured extractor output when legacy effects is empty. */
+    /** Формирует описание эффектов по структурированным данным, если старое поле пустое. */
     private function normalizeEffects(array $reagent): ?string
     {
         $parts = [];

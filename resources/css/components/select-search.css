@@ -1,0 +1,12 @@
+/* Один видимый элемент для каждого одиночного списка. Исходный select
+   сохраняет значение формы и остаётся видимым, если JavaScript не запустился. */
+.unified-select { display: block; position: relative; width: 100%; min-width: 0; flex: 1 1 0; }
+.unified-select > select[hidden] { display: none !important; }
+.unified-select > .unified-select-input { display: block; width: 100%; min-width: 0; box-sizing: border-box; }
+.unified-select-input[aria-expanded="true"] { border-color: var(--green, #a6e073); }
+.unified-select-input[aria-invalid="true"] { border-color: var(--red, #ed7777); }
+.unified-select .unified-select-popup { position: fixed; z-index: 1000; right: auto; overflow: auto; box-sizing: border-box; }
+.unified-select-list, .unified-select .reagent-search-empty { display: block; }
+.unified-select [role="option"][aria-selected="true"] { color: var(--green, #a6e073); }
+.source-picker:has(.unified-select) [data-select-fallback] { display: none; }
+.mixture-row .reagent-search-select { margin-bottom: 0; }

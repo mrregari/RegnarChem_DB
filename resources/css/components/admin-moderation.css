@@ -1,0 +1,17 @@
+.admin-section { margin: 14px 0; }
+.admin-section__summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; padding: 4px 0; color: #f0f7f4; }
+.admin-section__summary::-webkit-details-marker { display: none; }
+.admin-section__summary::after { content: "+"; color: var(--green); font-size: 20px; line-height: 1; }
+.admin-section[open] > .admin-section__summary::after { content: "−"; }
+.admin-section > .list, .admin-section > .ord-admin-popularity, .admin-section > .admin-ordnance-recipes { margin-top: 16px; }
+.admin-ordnance-recipes { display: grid; gap: 12px; }
+.admin-ordnance-recipe { min-width: 0; padding: 14px; border: 1px solid var(--line); background: #0c171c; border-radius: 4px; }
+.admin-ordnance-recipe__mix { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 10px; }
+.admin-ordnance-recipe__mix > span { display: inline-flex; gap: 8px; padding: 5px 8px; border: 1px solid #35515a; border-radius: 3px; color: #d4e6e6; background: #132229; }
+.admin-ordnance-recipe__mix b { color: var(--green); }
+.admin-reagent-id { display: block; }
+.admin-section .ord-admin-popularity input { width: 90px; }
+@media (max-width: 700px) {
+    .admin-section__summary { align-items: flex-start; }
+    .admin-ordnance-recipe .section-heading { align-items: flex-start; flex-direction: column; }
+}
