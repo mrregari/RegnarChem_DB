@@ -162,6 +162,9 @@ function dbmig_connect(array $options): PDO
 
     $pdo = new PDO($dsn, $username, $password, $pdoOptions);
     $driver = (string) $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+    if ($driver === 'mysql' && defined('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY')) {
+        $pdo->setAttribute(constant('PDO::MYSQL_ATTR_USE_BUFFERED_QUERY'), false);
+    }
     if (!in_array($driver, ['mysql', 'sqlite'], true)) {
         throw new RuntimeException('Unsupported PDO driver "' . $driver . '". Use MySQL/MariaDB or SQLite.');
     }
