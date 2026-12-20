@@ -234,7 +234,7 @@ function dbmig_get_columns(PDO $pdo, string $table): array
                 'nullable' => (int) $row['notnull'] === 0,
                 'default' => $row['dflt_value'],
                 'primary' => (int) $row['pk'] > 0,
-                'auto_increment' => false,
+                'auto_increment' => ((int) $row['pk'] > 0 && strtoupper(trim($type)) === 'INTEGER'),
                 'generated' => false,
                 'binary' => (bool) preg_match('/\b(blob|binary|varbinary)\b/i', $type),
             ];
