@@ -79,3 +79,47 @@ Dockerfile собирает интерфейс Node.js 22, использует 
 - Запись форка, полностью совпадающая (`content_hash`) с записью ближайшего родителя/vanilla, не сохраняется; изменённая сохраняется. Форки в `config/game_sources.php` должны идти после своих родителей (сейчас так).
 - Профиль выгрузок поднят до `functional_equipment_v2`: старые файлы в `storage/app/equipment-forks` с `--resume` не используются, форки будут просканированы заново.
 - Обновить уже существующую БД: `php artisan migrate && php artisan equipment:compact --dry-run`, затем `php artisan equipment:compact`, затем `php artisan equipment:sync --fork=all --workers=2` (для перевода). Рекомендуется задать `GH_TOKEN`: у анонимного API GitHub лимит 60 запросов в час.
+
+
+## Универсальный импорт JSON экипировки
+
+Команда `equipment:parse-json` принимает несколько форматов JSON и приводит их к схеме `regnarchem-equipment-db`:
+
+- экспорт проекта с полями `format`, `schema_version`, `source`, `count`, `items`;
+- JSON экстрактора SS14 с `selection_profile`, `reports` и `items`;
+- обычный массив объектов;
+- объекты-обёртки `items`, `equipment`, `prototypes`, `entities`, `records`, `data`, `results`;
+- объект, в котором ключ записи используется как `prototype_id`.
+
+Парсер распознаёт snake_case и camelCase для основных полей, JSON-строки в полях компонентов и списков, а также вложенные объекты `item`/`prototype`. Неизвестный `source_fork` не подставляется автоматически: укажи его явно через `--fork`.
+
+Предварительная нормализация без изменения БД:
+
+```bash
+php artisan equipment:parse-json \
+  --file=storage/app/input-equipment.json \
+  --fork=vanilla \
+  --output=storage/app/equipment-normalized.json
+```
+
+Повреждённые записи по умолчанию останавливают обработку. Опция `--skip-invalid` разрешает пропустить их, а отчёт парсера содержит количество пропусков и причины:
+
+```bash
+php artisan equipment:parse-json \
+  --file=storage/app/input-equipment.json \
+  --fork=vanilla \
+  --skip-invalid
+```
+
+Импортёр использует тот же парсер напрямую, поэтому промежуточный файл не обязателен:
+
+```bash
+php artisan equipment:import-json \
+  --file=storage/app/input-equipment.json \
+  --fork=vanilla \
+  --mode=update
+```
+
+`--fork` применяется только к записям, где источник не указан в самой записи или метаданных JSON. `--skip-invalid` можно передать и команде импорта. Для обычного переноса используй `--mode=update`: он не удаляет отсутствующие строки и не затрагивает химические таблицы. Режим `replace` остаётся разрушительным и не предназначен для одиночной выгрузки одного форка.
+
+Парсер рассчитан на JSON-структуры с узнаваемыми объектами экипировки. Он не преобразует произвольные YAML-файлы, бинарные данные или неизвестные схемы без явных полей идентификатора/названия.
