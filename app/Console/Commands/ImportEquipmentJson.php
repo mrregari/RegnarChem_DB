@@ -51,13 +51,13 @@ class ImportEquipmentJson extends Command
                 $this->warn($error);
             }
             if ($parseReport['errors'] !== [] && !$this->option('skip-invalid')) {
-                throw new \\UnexpectedValueException(
+                throw new \UnexpectedValueException(
                     'Найдены некорректные записи ('.$parseReport['skipped_records'].'). '.
                     'Исправь JSON или повтори запуск с --skip-invalid.'
                 );
             }
             if ($payload['count'] === 0) {
-                throw new \\UnexpectedValueException('В JSON нет корректных записей экипировки.');
+                throw new \UnexpectedValueException('В JSON нет корректных записей экипировки.');
             }
 
             $items = [];
