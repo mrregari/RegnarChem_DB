@@ -233,12 +233,10 @@ final class EquipmentJsonParser
 
     private function looksLikeRecord(array $record): bool
     {
-        foreach (['prototype_id', 'prototypeId', 'proto_id', 'protoId', 'prototype', 'components', 'name', 'display_name'] as $key) {
-            if (array_key_exists($key, $record)) {
-                return true;
-            }
-        }
-        return false;
+        return $this->findValue($record, [
+            'prototype_id', 'prototypeId', 'proto_id', 'protoId', 'prototype',
+            'components', 'name', 'display_name', 'displayName', 'title', 'id',
+        ]) !== null;
     }
 
     private function decodeNestedJson(string $value)
