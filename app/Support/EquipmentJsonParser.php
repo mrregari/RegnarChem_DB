@@ -430,6 +430,10 @@ final class EquipmentJsonParser
 
         $components = [];
         foreach ($value as $component) {
+            if (is_string($component) && trim($component) !== '') {
+                $components[trim($component)] = [];
+                continue;
+            }
             if (!is_array($component)) {
                 continue;
             }
