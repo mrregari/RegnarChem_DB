@@ -25,8 +25,8 @@ for dir in database/migrations database/factories database/seeders resources tes
     mkdir -p "$target/$dir"
     cp -R "$src/$dir/." "$target/$dir/"
 done
-# Сохраняем bootstrap, публичный index.php и зависимости именно Laravel 10.
-for file in routes/web.php config/game_sources.php config/extractors.php config/demo.php package.json package-lock.json vite.config.js phpunit.xml data.json; do
+# Сохраняем конфигурацию проекта, включая белый список компонентов экипировки.
+for file in routes/web.php config/game_sources.php config/extractors.php config/demo.php config/equipment-components.json package.json package-lock.json vite.config.js phpunit.xml data.json; do
     cp "$src/$file" "$target/$file"
 done
 for path in "$src/public/"*; do
