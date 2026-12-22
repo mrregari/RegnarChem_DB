@@ -20,13 +20,13 @@ cp "$src/app/Http/Middleware/CheckRole.php" "$target/app/Http/Middleware/"
 cp "$src/app/Providers/AppServiceProvider.php" "$target/app/Providers/"
 # Миграции пустого шаблона сохраняем вне каталога Laravel, чтобы не создавать таблицы дважды.
 mkdir "$target/.framework-migrations"
-find "$target/database/migrations" -maxdepth 1 -name '*.php' -exec mv {} "$target/.framework-migrations/" \;
+find "$target/database/migrations" -maxdepth 1 -name '*.php' -exec mv {} "$target/.framework-migrations/" \\;
 for dir in database/migrations database/factories database/seeders resources tests tools docs; do
     mkdir -p "$target/$dir"
     cp -R "$src/$dir/." "$target/$dir/"
 done
-# Сохраняем bootstrap, публичный index.php и зависимости именно Laravel 10.
-for file in routes/web.php config/game_sources.php config/extractors.php config/demo.php package.json package-lock.json vite.config.js phpunit.xml data.json; do
+# Сохраняем конфигурацию проекта, в том числе правила сжатия экипировки.
+for file in routes/web.php config/game_sources.php config/extractors.php config/demo.php config/equipment-components.json package.json package-lock.json vite.config.js phpunit.xml data.json; do
     cp "$src/$file" "$target/$file"
 done
 for path in "$src/public/"*; do
@@ -42,4 +42,4 @@ npm run build
 # Миграции и демо-записи выполняем только внутри новой учебной копии.
 DB_CONNECTION=sqlite DB_DATABASE="$target/database/database.sqlite" DATABASE_URL= DB_URL= php artisan migrate --seed
 DB_CONNECTION=sqlite DB_DATABASE="$target/database/database.sqlite" DATABASE_URL= DB_URL= php artisan chemistry:sync --file=data.json
-printf '\n%s\n' 'Учебная копия создана. Проверьте php artisan --version, bash tools/release-check.sh и работу страниц.'
+printf '\\n%s\\n' 'Учебная копия создана. Проверьте php artisan --version, bash tools/release-check.sh и работу страниц.'
