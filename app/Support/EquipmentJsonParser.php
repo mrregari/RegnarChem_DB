@@ -78,6 +78,13 @@ final class EquipmentJsonParser
      */
     public function parse($document, ?string $fallbackFork = null): array
     {
+        if (is_string($document)) {
+            $decoded = $this->decodeNestedJson($document);
+            if ($decoded !== null) {
+                $document = $decoded;
+            }
+        }
+
         [$records, $inputFormat] = $this->locateRecords($document);
         $rootFork = $this->detectFork($document);
         if ($rootFork === null && $fallbackFork !== null && trim($fallbackFork) !== '') {
@@ -123,7 +130,7 @@ final class EquipmentJsonParser
         $forks = array_values(array_unique(array_column($items, 'source_fork')));
         $sourceFork = count($forks) === 1 ? $forks[0] : (count($forks) > 1 ? 'mixed' : ($rootFork ?? 'unknown'));
 
-        if (isset($document['count']) && is_numeric($document['count']) && (int) $document['count'] !== $inputCount) {
+        if (is_array($document) && isset($document['count']) && is_numeric($document['count']) && (int) $document['count'] !== $inputCount) {
             $warnings[] = 'Заявленное количество записей не совпадает с фактическим размером входного массива.';
         }
 
