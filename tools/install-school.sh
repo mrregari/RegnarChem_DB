@@ -25,7 +25,7 @@ for dir in database/migrations database/factories database/seeders resources tes
     mkdir -p "$target/$dir"
     cp -R "$src/$dir/." "$target/$dir/"
 done
-# Сохраняем конфигурацию проекта, включая белый список компонентов экипировки.
+# Сохраняем конфигурацию проекта, в том числе правила сжатия экипировки.
 for file in routes/web.php config/game_sources.php config/extractors.php config/demo.php config/equipment-components.json package.json package-lock.json vite.config.js phpunit.xml data.json; do
     cp "$src/$file" "$target/$file"
 done
