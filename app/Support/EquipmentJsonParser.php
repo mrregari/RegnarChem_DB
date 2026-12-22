@@ -321,12 +321,14 @@ final class EquipmentJsonParser
         $source = $this->findValue($document, ['source']);
         if (is_array($source)) {
             return [
-                'application' => $this->scalarString($this->findValue($source, ['application', 'app', 'name'])),
+                'application' => $this->scalarString($this->findValue($source, ['application', 'app'])),
+                'source_name' => $this->scalarString($this->findValue($source, ['source_name', 'sourceName', 'fork_name', 'forkName', 'display_name'])),
             ];
         }
 
         return [
             'application' => $this->scalarString($this->findValue($document, ['application', 'app_name', 'appName'])),
+            'source_name' => $this->scalarString($this->findValue($document, ['source_name', 'sourceName', 'fork_name', 'forkName'])),
         ];
     }
 
@@ -337,6 +339,7 @@ final class EquipmentJsonParser
             $nested = $this->findValue($record, [$wrapper]);
             if (is_array($nested) && $this->looksLikeRecord($nested)) {
                 $record = array_replace($record, $nested);
+                unset($record[$wrapper]);
             }
         }
 
@@ -373,7 +376,7 @@ final class EquipmentJsonParser
         $item = [
             'source_fork' => $this->limit($fork, 80),
             'source_name' => $this->optionalString(
-                $this->findValue($record, self::ALIASES['source_name']) ?? ($source['application'] ?? null),
+                $this->findValue($record, self::ALIASES['source_name']) ?? ($source['source_name'] ?? null),
                 255
             ),
             'prototype_id' => $this->limit($prototypeId, 255),
