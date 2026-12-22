@@ -511,9 +511,12 @@ final class EquipmentJsonParser
             $wanted[$this->normalizeKey($alias)] = true;
         }
 
-        foreach ($data as $key => $value) {
-            if (isset($wanted[$this->normalizeKey((string) $key)]) && $value !== null) {
-                return $value;
+        foreach ($aliases as $alias) {
+            $normalizedAlias = $this->normalizeKey($alias);
+            foreach ($data as $key => $value) {
+                if ($this->normalizeKey((string) $key) === $normalizedAlias && $value !== null) {
+                    return $value;
+                }
             }
         }
 
