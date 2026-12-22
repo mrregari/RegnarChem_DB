@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\EquipmentCompactor;
+use App\Support\EquipmentJsonParser;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -10,8 +11,10 @@ use Throwable;
 class ImportEquipmentJson extends Command
 {
     protected $signature = 'equipment:import-json
-        {--file= : JSON-файл, созданный командой equipment:export-json}
-        {--mode=update : insert, update или replace}';
+        {--file= : Входной JSON любого поддерживаемого формата}
+        {--mode=update : insert, update или replace}
+        {--fork= : Форк для записей без source_fork внутри JSON}
+        {--skip-invalid : Пропустить повреждённые или неполные записи}';
 
     protected $description = 'Восстанавливает каталог экипировки из JSON без изменения химических данных';
 
@@ -35,14 +38,26 @@ class ImportEquipmentJson extends Command
         }
 
         try {
-            $payload = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-            if (! is_array($payload)
-                || ($payload['format'] ?? null) !== 'regnarchem-equipment-db'
-                || ($payload['schema_version'] ?? null) !== 1
-                || ! is_array($payload['items'] ?? null)
-                || ! array_is_list($payload['items'])
-                || ($payload['count'] ?? null) !== count($payload['items'])) {
-                throw new \UnexpectedValueException('Неверный формат JSON, версия схемы или количество записей.');
+            $payload = (new EquipmentJsonParser())->parseFile(
+                $path,
+                $this->option('fork') ? (string) $this->option('fork') : null
+            );
+            $parseReport = $payload['parser_report'];
+            $this->line('Распознан формат: '.$parseReport['input_format']);
+            foreach ($parseReport['warnings'] as $warning) {
+                $this->warn($warning);
+            }
+            foreach ($parseReport['errors'] as $error) {
+                $this->warn($error);
+            }
+            if ($parseReport['errors'] !== [] && !$this->option('skip-invalid')) {
+                throw new \UnexpectedValueException(
+                    'Найдены некорректные записи ('.$parseReport['skipped_records'].'). '.
+                    'Исправь JSON или повтори запуск с --skip-invalid.'
+                );
+            }
+            if ($payload['count'] === 0) {
+                throw new \UnexpectedValueException('В JSON нет корректных записей экипировки.');
             }
 
             $items = [];

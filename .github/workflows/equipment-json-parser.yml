@@ -1,0 +1,50 @@
+name: Equipment JSON parser
+
+on:
+  pull_request:
+    paths:
+      - 'app/Support/EquipmentJsonParser.php'
+      - 'app/Console/Commands/ImportEquipmentJson.php'
+      - 'app/Console/Commands/ParseEquipmentJson.php'
+      - 'tests/Unit/EquipmentJsonParserTest.php'
+      - '.github/workflows/equipment-json-parser.yml'
+  push:
+    branches:
+      - master
+    paths:
+      - 'app/Support/EquipmentJsonParser.php'
+      - 'app/Console/Commands/ImportEquipmentJson.php'
+      - 'app/Console/Commands/ParseEquipmentJson.php'
+      - 'tests/Unit/EquipmentJsonParserTest.php'
+
+jobs:
+  php81-syntax:
+    name: PHP 8.1 syntax compatibility
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          coverage: none
+      - name: Check PHP 8.1 syntax
+        run: |
+          php -l app/Support/EquipmentJsonParser.php
+          php -l app/Console/Commands/ImportEquipmentJson.php
+          php -l app/Console/Commands/ParseEquipmentJson.php
+          php -l tests/Unit/EquipmentJsonParserTest.php
+
+  parser-tests:
+    name: Parser unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Run parser tests
+        run: php artisan test --filter=EquipmentJsonParserTest
