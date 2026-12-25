@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Калькулятор смеси — RegnarChem{% endblock %}
+{% block content %}
+<section class="heading"><p class="eyebrow">SPACE STATION 14 · ИГРОВОЙ ИНСТРУМЕНТ</p><h1>Калькулятор смеси</h1><p class="lead">Укажите целевые вещества и объём. Справочник подберёт доступные игровые рецепты и оценит расход ингредиентов.</p></section>
+<form class="panel calculator-form" method="post">
+  <label for="source">Игровой источник</label>
+  <select id="source" name="source"><option value="">Все форки</option>{% for item in sources %}<option value="{{ item.key }}" {% if selected_source == item.key %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>
+  <div class="form-grid"><label>Общий объём смеси<input type="number" min="0.01" max="100000" step="0.01" name="total_volume" value="{{ total_volume }}" required></label><label>Размер порции для оценки<input type="number" min="0.01" step="0.01" name="dose_volume" value="{{ dose_volume }}" placeholder="Автоматически"></label></div>
+  <div class="panel-heading"><h2>Целевые вещества</h2><button class="button button-outline" type="button" id="add-target">+ Добавить</button></div>
+  <div id="target-list">
+    {% for target in form_targets %}<div class="target-row">
+      <label>Вещество<select name="reagent_id" required><option value="">Выберите вещество</option>{% for item in reagents %}<option value="{{ item.id }}" {% if target.reagent_id|string == item.id|string %}selected{% endif %}>{{ item.name_ru or item.name }} — {{ item.source.name }}</option>{% endfor %}</select></label>
+      <label>Пропорция<input name="ratio" type="number" min="0.0001" max="100000" step="0.0001" value="{{ target.ratio }}" required></label>
+      <button type="button" class="remove-target" aria-label="Удалить вещество">×</button>
+    </div>{% endfor %}
+  </div>
+  <button class="button" type="submit">Рассчитать план</button>
+</form>
+{% if error %}<div class="notice panel">{{ error }}</div>{% endif %}
+{% if result %}
+<section class="panel result-panel">
+  <p class="eyebrow">РЕЗУЛЬТАТ РАСЧЁТА</p><h2>План на {{ result.total_volume }} ед.</h2>
+  {% for component in result.components %}
+    <article class="recipe-row"><div class="card-top"><strong>{{ component.name }}</strong><span>{{ component.amount }} ед.</span></div>
+      {% macro render_node(node, depth=0) %}
+        <div class="tree-row" style="--depth:{{ depth }}"><span class="tree-kind">{{ {'reaction':'↳','dispenser':'●','missing':'?','cycle':'↻','limit':'…'}.get(node.kind, '·') }}</span><strong>{{ node.name }}</strong><small>{{ node.amount }} ед.</small></div>
+        {% for child in node.children %}{{ render_node(child, depth + 1) }}{% endfor %}
+        {% for child in node.catalysts %}<div class="tree-row" style="--depth:{{ depth + 1 }}"><span class="tree-kind">◆</span><strong>{{ child.name }}</strong><small>{{ child.amount }} ед. · катализатор</small></div>{% for sub in child.children %}{{ render_node(sub, depth + 2) }}{% endfor %}{% endfor %}
+      {% endmacro %}
+      {{ render_node(component.tree) }}
+    </article>
+  {% endfor %}
+  <div class="detail-grid">
+    <div><h3>Базовые ингредиенты</h3>{% for item in result.base_ingredients %}<p>{{ item.name }} — <strong>{{ item.amount }}</strong> ед.</p>{% else %}<p class="muted">Нет компонентов из раздатчиков.</p>{% endfor %}</div>
+    <div><h3>Катализаторы</h3>{% for item in result.catalyst_requirements %}<p>{{ item.name }} — <strong>{{ item.amount }}</strong> ед. (не расходуется)</p>{% else %}<p class="muted">Не требуются.</p>{% endfor %}</div>
+  </div>
+  {% if result.catalyst_base_ingredients %}<h3>Для получения катализаторов</h3>{% for item in result.catalyst_base_ingredients %}<p>{{ item.name }} — {{ item.amount }} ед.</p>{% endfor %}{% endif %}
+  {% if result.warnings %}<h3>Предупреждения</h3><ul>{% for warning in result.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>{% endif %}
+</section>
+<section class="panel"><p class="eyebrow">ОЦЕНКА ПОРЦИИ · {{ result.dose.volume }} ед.</p><h2>Игровые эффекты</h2>
+  {% for item in result.dose.components %}<article class="recipe-row"><strong>{{ item.name }}</strong><p>Объём: {{ item.amount }}{% if item.path %} · путь: {{ item.path }}{% endif %}{% if item.cycles is not none %} · циклы: {{ item.cycles }}{% endif %}</p>
+    {% for effect in item.effects %}<p>{{ effect.label }}: {{ effect.amount }} · {{ 'лечение' if effect.kind == 'healing' else 'урон' }}</p>{% endfor %}
+    {% for key, threshold in item.thresholds.items() %}<p class="{% if threshold.reached %}status-warning{% endif %}">{{ key }}: {{ threshold.threshold }}{% if threshold.reached %} · порог достигнут{% endif %}</p>{% endfor %}
+    {% if item.excluded_effects %}<small class="muted">Некоторые эффекты не включены из-за условий, пути или недостоверных данных.</small>{% endif %}
+  </article>{% endfor %}
+  {% if not result.dose.summary %}<p class="muted">Нет подтверждённых численных эффектов для выбранной порции.</p>{% endif %}
+</section>
+{% endif %}
+<script defer src="{{ url_for('static', filename='js/mixture.js') }}"></script>
+{% endblock %}

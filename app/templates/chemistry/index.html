@@ -1,5 +1,40 @@
-{% extends "base.html" %}{% block title %}Химия — RegnarChem{% endblock %}
-{% block content %}<section class="heading"><p class="eyebrow">СПРАВОЧНИК</p><h1>Химия</h1><p class="lead">Выберите вещество, чтобы посмотреть его игровые свойства.</p></section>
-<form class="search" method="get"><label for="q">Поиск вещества</label><input id="q" name="q" value="{{ query }}" placeholder="Название вещества">
-<label for="source">Игровой источник</label><select id="source" name="source"><option value="">Все источники</option>{% for s in sources %}<option value="{{ s.key }}" {% if selected_source == s.key %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select><button>Найти</button></form>
-{% for r in reagents %}<article class="reagent"><i {% if r.color %}style="background:{{ r.color }}"{% endif %}></i><div><h2>{{ r.name }}</h2>{% if r.description %}<p>{{ r.description }}</p>{% endif %}<small>{{ r.source.name }}</small></div></article>{% else %}<div class="empty"><h2>Ничего не найдено</h2><p>Измените запрос или выберите другой источник.</p></div>{% endfor %}{% endblock %}
+{% extends "base.html" %}
+{% block title %}Химия — RegnarChem{% endblock %}
+{% block content %}
+<section class="heading">
+  <p class="eyebrow">SPACE STATION 14 · СПРАВОЧНИК</p>
+  <h1>Химия</h1>
+  <p class="lead">Поиск веществ и их игровых свойств по выбранному форку.</p>
+</section>
+<form class="search" method="get">
+  <label for="q">Поиск вещества</label>
+  <input id="q" name="q" value="{{ query }}" maxlength="100" placeholder="Название или ID прототипа">
+  <label for="source">Игровой источник</label>
+  <select id="source" name="source">
+    <option value="">Все форки</option>
+    {% for item in sources %}<option value="{{ item.key }}" {% if selected_source == item.key %}selected{% endif %}>{{ item.name }}</option>{% endfor %}
+  </select>
+  <button type="submit">Найти</button>
+</form>
+<div class="section-line"><strong>{{ total }}</strong><span>веществ найдено</span><a href="{{ url_for('chemistry.reactions', source=selected_source) }}">Каталог реакций →</a></div>
+<div class="catalog-list">
+  {% for item in reagents %}
+  <a class="reagent" href="{{ url_for('chemistry.detail', reagent_id=item.id, source=selected_source) }}">
+    <i {% if item.color and item.color is string and item.color.startswith('#') %}style="background:{{ item.color }}"{% endif %}></i>
+    <div class="reagent-body">
+      <div class="card-top"><h2>{{ item.name_ru or item.name }}</h2><small>{{ item.source.name }}</small></div>
+      {% if item.name_ru and item.name_ru != item.name %}<p>{{ item.name }}</p>{% endif %}
+      {% if item.description %}<p>{{ item.description|truncate(160) }}</p>{% endif %}
+      <small class="muted">{{ item.upstream_id }}{% if item.is_dispenser %} · доступен в раздатчике{% endif %}</small>
+    </div>
+  </a>
+  {% else %}
+  <div class="empty"><h2>Ничего не найдено</h2><p>Попробуйте другое название или выберите все форки.</p></div>
+  {% endfor %}
+</div>
+{% if pages > 1 %}<div class="pagination">
+  {% if page > 1 %}<a href="{{ url_for('chemistry.index', q=query, source=selected_source, page=page-1) }}">← Назад</a>{% endif %}
+  <span>Страница {{ page }} из {{ pages }}</span>
+  {% if page < pages %}<a href="{{ url_for('chemistry.index', q=query, source=selected_source, page=page+1) }}">Далее →</a>{% endif %}
+</div>{% endif %}
+{% endblock %}

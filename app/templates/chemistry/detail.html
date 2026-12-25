@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}{{ reagent.name_ru or reagent.name }} — RegnarChem{% endblock %}
+{% block content %}
+<p class="eyebrow"><a href="{{ url_for('chemistry.index', source=selected_source) }}">ХИМИЯ</a> / КАРТОЧКА ВЕЩЕСТВА</p>
+<section class="detail-heading">
+  <div class="detail-color" {% if reagent.color and reagent.color.startswith('#') %}style="background:{{ reagent.color }}"{% endif %}></div>
+  <div><h1>{{ reagent.name_ru or reagent.name }}</h1>
+    {% if reagent.name_ru and reagent.name_ru != reagent.name %}<p class="lead">{{ reagent.name }}</p>{% endif %}
+    <p class="muted">{{ reagent.source.name }} · {{ reagent.upstream_id }}</p>
+  </div>
+</section>
+{% if reagent.description %}<section class="panel"><h2>Описание</h2><p>{{ reagent.description }}</p></section>{% endif %}
+<div class="detail-grid">
+  <section class="panel"><h2>Основные свойства</h2>
+    {% if reagent.category %}<p><span class="muted">Категория:</span> {{ reagent.category }}</p>{% endif %}
+    {% if reagent.color %}<p><span class="muted">Цвет:</span> <code>{{ reagent.color }}</code></p>{% endif %}
+    {% if reagent.is_base %}<span class="tag">Базовое вещество</span>{% endif %}
+    {% if reagent.is_dispenser %}<span class="tag">Есть в раздатчике</span>{% endif %}
+    {% if extra.flavor %}<p><span class="muted">Вкус / запах:</span> {{ extra.flavor if extra.flavor is string else extra.flavor|join(', ') }}</p>{% endif %}
+    {% if extra.boilingPoint is defined %}<p><span class="muted">Точка кипения:</span> {{ extra.boilingPoint }}</p>{% endif %}
+    {% if extra.meltingPoint is defined %}<p><span class="muted">Точка плавления:</span> {{ extra.meltingPoint }}</p>{% endif %}
+    {% if extra.obtainSources %}<h3>Где получить</h3><ul>{% for source in extra.obtainSources %}<li>{{ source if source is string else source.name|default(source.description|default('Источник')) }}</li>{% endfor %}</ul>{% endif %}
+  </section>
+  <section class="panel"><h2>Эффекты</h2>
+    {% if reagent.effects %}<p class="effect-text">{{ reagent.effects }}</p>{% else %}<p class="muted">В экспортированных данных нет текстового описания эффектов.</p>{% endif %}
+    {% if extra.overdose is defined %}<p><strong>Передозировка:</strong> {{ extra.overdose }}</p>{% endif %}
+    {% if extra.criticalOverdose is defined %}<p><strong>Критическая передозировка:</strong> {{ extra.criticalOverdose }}</p>{% endif %}
+  </section>
+</div>
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">РЕЦЕПТЫ</p><h2>Как получить вещество</h2></div><a href="{{ url_for('chemistry.reactions', q=reagent.name, source=selected_source) }}">Все реакции →</a></div>
+  {% for recipe in recipes %}
+    <article class="recipe-row">
+      <div class="card-top"><strong>{{ recipe.name }}</strong><span class="tag">{{ recipe.source }}</span></div>
+      <p class="muted">Выход: {{ recipe['yield'] if recipe['yield'] is not none else 'не указан' }}</p>
+      {% if recipe.state == 'available' %}<p>Компоненты: {% for input in recipe.inputs %}{{ input.name }} — {{ input.amount }}{% if input.role == 'catalyst' %} (катализатор){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}</p>
+      {% elif recipe.state == 'modified' %}<p class="notice">Рецепт изменён в выбранном форке, точные данные не подтверждены.</p>
+      {% else %}<p class="notice">Недостаточно данных для достоверного расчёта.</p>{% endif %}
+      {% if recipe.conditions.min_temp is defined %}<small>Минимальная температура: {{ recipe.conditions.min_temp }} K. </small>{% endif %}
+      {% if recipe.conditions.max_temp is defined %}<small>Максимальная температура: {{ recipe.conditions.max_temp }} K. </small>{% endif %}
+    </article>
+  {% else %}<p class="muted">Для этого вещества рецепт не найден.</p>{% endfor %}
+</section>
+<section class="panel">
+  <div class="panel-heading"><div><p class="eyebrow">ЗАВИСИМОСТИ</p><h2>Дерево синтеза</h2></div><a href="{{ url_for('mixture.index', source=selected_source) }}">Калькулятор смеси →</a></div>
+  {% for row in tree.rows %}
+    <div class="tree-row" style="--depth:{{ row.depth }}"><span class="tree-kind">{{ {'recipe':'↳','obtainable':'●','missing':'?','unavailable':'!','modified':'~','cycle':'↻','limit':'…'}.get(row.kind, '·') }}</span><strong>{{ row.name }}</strong>
+      {% if row.role == 'catalyst' %}<small>катализатор</small>{% endif %}
+      {% if row.amount is not none %}<small>{{ row.amount }} ед.</small>{% endif %}
+      {% if row.kind == 'missing' %}<small class="muted">рецепт не найден</small>{% elif row.kind == 'cycle' %}<small class="muted">цикл</small>{% elif row.kind == 'limit' %}<small class="muted">лимит дерева</small>{% endif %}
+    </div>
+  {% endfor %}
+  {% if tree.truncated %}<p class="muted">Дерево сокращено по лимиту размера.</p>{% endif %}
+</section>
+{% endblock %}

@@ -25,8 +25,10 @@ def create_app(test_config=None):
     from . import models  # noqa: F401
     from .modules.chemistry.routes import chemistry_bp
     from .modules.feedback.routes import feedback_bp
+    from .modules.mixture.routes import mixture_bp
     app.register_blueprint(chemistry_bp)
     app.register_blueprint(feedback_bp)
+    app.register_blueprint(mixture_bp)
 
     @app.cli.command("init-db")
     def init_db():

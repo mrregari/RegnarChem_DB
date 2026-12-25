@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Реакции — RegnarChem{% endblock %}
+{% block content %}
+<section class="heading"><p class="eyebrow">SPACE STATION 14 · ХИМИЯ</p><h1>Реакции</h1><p class="lead">Игровые рецепты и их компоненты. Недостаточные или изменённые данные отмечены отдельно.</p></section>
+<form class="search" method="get">
+  <label for="q">Поиск</label><input id="q" name="q" value="{{ query }}" placeholder="Название вещества, рецепта или ID">
+  <label for="by">Искать по</label><select id="by" name="by"><option value="all" {% if by == 'all' %}selected{% endif %}>Всем полям</option><option value="product" {% if by == 'product' %}selected{% endif %}>Продукту</option><option value="ingredient" {% if by == 'ingredient' %}selected{% endif %}>Ингредиентам</option></select>
+  <label for="source">Форк</label><select id="source" name="source"><option value="">Все форки</option>{% for item in sources %}<option value="{{ item.key }}" {% if selected_source == item.key %}selected{% endif %}>{{ item.name }}</option>{% endfor %}</select>
+  <button type="submit">Найти</button>
+</form>
+<div class="section-line"><strong>{{ total }}</strong><span>реакций найдено</span><a href="{{ url_for('mixture.index', source=selected_source) }}">Построить план смеси →</a></div>
+<div class="catalog-list">
+{% for recipe in reactions %}
+  <article class="panel reaction-card">
+    <div class="card-top"><h2>{{ recipe.product }}</h2><span class="tag">{{ recipe.source }}</span></div>
+    <p>{{ recipe.name }} <small class="muted">{{ recipe.upstream_id }}</small></p>
+    <p><span class="muted">Компоненты:</span> {% for item in recipe.inputs %}{{ item.name }}{% if item.role == 'catalyst' %} (катализатор){% endif %}{% if not loop.last %}, {% endif %}{% else %}не указаны{% endfor %}</p>
+    {% if recipe.state == 'available' %}<span class="status-good">Данные доступны</span>{% elif recipe.state == 'modified' %}<span class="status-warning">Изменено в форке</span>{% else %}<span class="status-warning">Неполные данные</span>{% endif %}
+  </article>
+{% else %}<div class="empty">Реакции не найдены.</div>{% endfor %}
+</div>
+{% if pages > 1 %}<div class="pagination">{% if page > 1 %}<a href="{{ url_for('chemistry.reactions', q=query, by=by, source=selected_source, page=page-1) }}">← Назад</a>{% endif %}<span>{{ page }} / {{ pages }}</span>{% if page < pages %}<a href="{{ url_for('chemistry.reactions', q=query, by=by, source=selected_source, page=page+1) }}">Далее →</a>{% endif %}</div>{% endif %}
+{% endblock %}

@@ -1,5 +1,6 @@
 {% extends "base.html" %}{% block title %}RegnarChem — игровой справочник{% endblock %}
 {% block content %}<section class="welcome"><p class="eyebrow">SPACE STATION 14</p><h1>Игровой справочник</h1>
-<p class="lead">Химические вещества, реакции и игровые инструменты — в одном месте.</p>
-<div class="cards"><a class="card" href="{{ url_for('chemistry.index') }}"><span>⚗</span><h2>Химия</h2><p>Найти вещество и посмотреть его игровые свойства.</p><b>Открыть справочник →</b></a>
-<div class="card" id="calculator"><span>⌁</span><h2>Калькулятор</h2><p>Игровой конструктор и расчёт характеристик.</p><b class="muted">В разработке</b></div></div></section>{% endblock %}
+<p class="lead">Химические вещества, реакции и инструменты для игрового процесса.</p>
+<div class="cards"><a class="card" href="{{ url_for('chemistry.index') }}"><span>⚗</span><h2>Химия</h2><p>Поиск веществ, свойства и источники.</p><b>Открыть справочник →</b></a>
+<a class="card" href="{{ url_for('chemistry.reactions') }}"><span>⌘</span><h2>Реакции</h2><p>Поиск игровых рецептов по продукту и компонентам.</p><b>Открыть каталог →</b></a>
+<a class="card" href="{{ url_for('mixture.index') }}"><span>∑</span><h2>Калькулятор смеси</h2><p>Расход ингредиентов, катализаторы и оценка порции.</p><b>Рассчитать →</b></a></div></section>{% endblock %}
