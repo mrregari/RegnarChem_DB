@@ -36,3 +36,14 @@ __pycache__/
 # Full database exports contain private application data and must not be committed.
 /database-export*.json
 /storage/app/database-export*.json
+
+# Python rewrite local files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+.env
+instance/
+*.db
