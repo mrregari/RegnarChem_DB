@@ -79,6 +79,8 @@ def test_equipment_directory_collapses_equal_content_across_forks(client, app):
     finally:
         template_rendered.disconnect(capture, app)
     assert response.status_code == 200
+    assert rendered.get("_debug_raw_count") == 2, rendered
+    assert rendered.get("_debug_group_count") == 1, rendered
     assert rendered.get("total") == 1, rendered
     assert len(rendered.get("cards", [])) == 1, rendered
     assert rendered["cards"][0]["copies"] == 2, rendered

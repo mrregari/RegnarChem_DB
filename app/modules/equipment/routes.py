@@ -97,6 +97,8 @@ def index():
         "equipment/index.html",
         cards=cards,
         sources=sources,
+        _debug_raw_count=len(records),
+        _debug_group_count=len(grouped_cards),
         selected_source=selected_source or "",
         categories=available_categories,
         selected_category=category,
