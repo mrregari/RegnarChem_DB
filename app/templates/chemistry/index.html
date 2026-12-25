@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Химия — RegnarChem{% endblock %}
+{% block content %}<section class="heading"><p class="eyebrow">СПРАВОЧНИК</p><h1>Химия</h1><p class="lead">Выберите вещество, чтобы посмотреть его игровые свойства.</p></section>
+<form class="search" method="get"><label for="q">Поиск вещества</label><input id="q" name="q" value="{{ query }}" placeholder="Название вещества">
+<label for="source">Игровой источник</label><select id="source" name="source"><option value="">Все источники</option>{% for s in sources %}<option value="{{ s.key }}" {% if selected_source == s.key %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select><button>Найти</button></form>
+{% for r in reagents %}<article class="reagent"><i {% if r.color %}style="background:{{ r.color }}"{% endif %}></i><div><h2>{{ r.name }}</h2>{% if r.description %}<p>{{ r.description }}</p>{% endif %}<small>{{ r.source.name }}</small></div></article>{% else %}<div class="empty"><h2>Ничего не найдено</h2><p>Измените запрос или выберите другой источник.</p></div>{% endfor %}{% endblock %}
