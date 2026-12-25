@@ -6,15 +6,16 @@ RobustToolbox. Идентификаторы родителей позволяю�
 наследование и отличать подтверждённые значения от отсутствующих данных.
 """
 from __future__ import annotations
-import argparse, hashlib, json, os, re, sys, tempfile, time, subprocess, urllib.error, urllib.parse, urllib.request
+import argparse, hashlib, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import yaml
+from config import FORK_REGISTRY
 
 ROOT = Path(os.environ.get('SS14_PROJECT_ROOT') or Path(__file__).resolve().parents[2])
 CACHE = ROOT / 'cache' / 'equipment'
-OUT = ROOT / 'storage' / 'app' / 'equipment-items.json'
-RULES_PATH = ROOT / 'config' / 'equipment-components.json'
+OUT = ROOT / 'data' / 'equipment-items.json'
+RULES_PATH = ROOT / 'data' / 'equipment-components.json'
 SELECTION_PROFILE = 'functional_equipment_v2'
 LOCALE_TREE_TTL = 12 * 3600
 
@@ -197,17 +198,13 @@ def get_text(url, cache_path, expected_sha, legacy_path=None):
     return text
 
 def fork_registry():
-    """Читаем тот же PHP-реестр источников, который использует импорт химии Laravel."""
-    php = os.environ.get('SS14_PHP', 'php')
-    config_path = ROOT / 'config' / 'game_sources.php'
-    code = '$config = require $argv[1]; echo json_encode($config, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);'
-    result = subprocess.run([php, '-r', code, str(config_path)], cwd=ROOT, capture_output=True, text=True, timeout=30)
-    if result.returncode:
-        raise RuntimeError(result.stderr.strip() or 'Не удалось прочитать config/game_sources.php через PHP')
-    registry = json.loads(result.stdout)
-    if not isinstance(registry, dict) or not registry:
-        raise RuntimeError('config/game_sources.php пуст или повреждён')
-    return registry
+    """Возвращает общий Python-реестр, используемый химическим экстрактором."""
+    if not isinstance(FORK_REGISTRY, dict) or "vanilla" not in FORK_REGISTRY:
+        raise RuntimeError("tools/extractors/config.py: FORK_REGISTRY is missing vanilla")
+    for fork_id, conf in FORK_REGISTRY.items():
+        if not isinstance(conf, dict) or not isinstance(conf.get("repo"), str):
+            raise RuntimeError(f"Invalid fork registry entry: {fork_id}")
+    return FORK_REGISTRY
 
 def relevant_path(path):
     if not path.startswith('Resources/Prototypes/') or not path.lower().endswith(('.yml', '.yaml')):
@@ -689,13 +686,13 @@ def resolve_inheritance(rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--fork', required=True, help='ID одного форка из config/game_sources.php')
+    parser.add_argument('--fork', required=True, help='ID одного форка из tools/extractors/config.py')
     parser.add_argument('--output', required=True, help='Путь к JSON-выгрузке одного форка')
     parser.add_argument('--max-files-per-fork', type=int, default=0, help='Ограничение для диагностики; 0 — все подходящие файлы')
     parser.add_argument('--workers', type=int, choices=range(1, 9), default=2, help='Число параллельных загрузок YAML')
     args = parser.parse_args()
     if args.fork == 'all':
-        parser.error('Для всех форков используйте php artisan equipment:sync --fork=all: он запускает отдельные процессы.')
+        parser.error('Для всех форков используйте python tools/extractors/sync_equipment.py.')
     if args.max_files_per_fork < 0:
         parser.error('--max-files-per-fork должен быть неотрицательным')
     registry = fork_registry()
@@ -724,7 +721,7 @@ def main():
         temp.unlink(missing_ok=True)
     print(f'Wrote {len(items)} item prototypes to {target}', flush=True)
     # Нулевой результат допустим только после успешного чтения файлов.
-    # Окончательная проверка отчёта, включая частичные выгрузки, выполняется в PHP.
+    # Полная проверка агрегированного отчёта выполняется sync_equipment.py.
     return 0 if not report.get('error') and report.get('files', 0) > 0 else 1
 
 if __name__ == '__main__':

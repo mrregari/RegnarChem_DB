@@ -1,0 +1,22 @@
+{
+  "_comment": "Правила сжатия components экипировки. Читаются и Python-экстрактором, и PHP (App\\Support\\EquipmentCompactor). Хранятся только компоненты, которые реально показывает сайт (GameDataPresenter, спрайты, категории).",
+  "components": {
+    "Item": {},
+    "Clothing": {},
+    "Armor": {},
+    "UseDelay": {},
+    "Gun": {},
+    "BallisticAmmoProvider": {},
+    "AmmoCounter": {},
+    "MeleeWeapon": {},
+    "Damage": {},
+    "Storage": {},
+    "Sprite": {"only": ["sprite", "state", "layers"]}
+  },
+  "layer_keys": ["state"],
+  "drop_keys": ["_type", "type", "whitelist", "blacklist", "grid", "map", "visuals", "layers_map"],
+  "drop_key_patterns": ["^sound", "sound$", "^effect", "^popup"],
+  "max_depth": 6,
+  "max_list": 24,
+  "max_string": 300
+}

@@ -16,7 +16,6 @@ import sys
 import time
 import urllib.request
 import urllib.error
-import subprocess
 from pathlib import Path
 from collections import defaultdict
 
@@ -69,58 +68,27 @@ def proto_fork(proto: dict) -> str:
     the stamp only ever attributes genuinely new prototypes."""
     return proto.get("_fork") or detect_fork_source(proto.get("_source_file", ""))
 
-# Корень проекта: Laravel передаёт его через SS14_PROJECT_ROOT, т.к. скрипт лежит в tools/extractors.
-SCRIPT_DIR = Path(os.environ.get("SS14_PROJECT_ROOT") or Path(__file__).parent)
-CACHE_DIR = SCRIPT_DIR / "cache"
-JSON_FILE = SCRIPT_DIR / "data.json"
+# Корень проекта определяется относительно файла экстрактора; переменная окружения
+# оставлена для запуска из временного каталога и CI.
+PROJECT_ROOT = Path(os.environ.get("SS14_PROJECT_ROOT") or Path(__file__).resolve().parents[2])
+SCRIPT_DIR = PROJECT_ROOT
+CACHE_DIR = PROJECT_ROOT / "cache" / "chemistry"
+JSON_FILE = PROJECT_ROOT / "data" / "catalog.json"
 
 
-def load_laravel_fork_registry() -> dict:
-    """Load fork manifests from Laravel's config/game_sources.php.
-
-    The Python extractor still performs the upstream-specific YAML/prototype
-    processing, but the fork registry is maintained in one Laravel config so
-    the website and scheduled sync cannot silently drift apart.
-    """
-    config_path = SCRIPT_DIR / "config" / "game_sources.php"
-    if not config_path.is_file():
-        raise RuntimeError(f"Missing Laravel source registry: {config_path}")
-
-    php_code = (
-        '$config = require $argv[1]; '
-        'echo json_encode($config, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);'
-    )
-    result = subprocess.run(
-        ["php", "-r", php_code, str(config_path)],
-        cwd=SCRIPT_DIR,
-        check=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=30,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or result.stdout.strip() or "unknown PHP error"
-        raise RuntimeError(f"Cannot read config/game_sources.php through PHP: {detail}")
-
-    try:
-        registry = json.loads(result.stdout)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError("Laravel source registry did not produce valid JSON") from exc
-
-    if not isinstance(registry, dict) or "vanilla" not in registry or len(registry) < 1:
-        raise RuntimeError("Laravel source registry is empty or malformed")
-    for fork_id, fork in registry.items():
+def validate_fork_registry() -> None:
+    """Проверяет единый Python-реестр до сетевых запросов."""
+    if not isinstance(FORK_REGISTRY, dict) or "vanilla" not in FORK_REGISTRY:
+        raise RuntimeError("tools/extractors/config.py: FORK_REGISTRY is missing vanilla")
+    for fork_id, fork in FORK_REGISTRY.items():
         if not isinstance(fork, dict) or not isinstance(fork.get("raw_url"), str):
-            raise RuntimeError(f"Invalid source registry entry: {fork_id}")
+            raise RuntimeError(f"Invalid fork registry entry: {fork_id}")
         for manifest in ("reagent_files", "reaction_files"):
             if not isinstance(fork.get(manifest), list):
                 raise RuntimeError(f"Source {fork_id} has invalid {manifest} manifest")
-    return registry
 
 
-# Laravel is the single source of truth for all fork manifests.
-FORK_REGISTRY = load_laravel_fork_registry()
+validate_fork_registry()
 
 
 # ─────────────────────────────────────────────
@@ -3503,6 +3471,7 @@ def main():
     else:
         print("  WARNING: no fork yielded a random mutation table")
 
+    JSON_FILE.parent.mkdir(parents=True, exist_ok=True)
     export_json(
         all_reagents, all_reactions, locale, reaction_lookup, base_set,
         all_sources, fork_diffs, reagent_plants=reagent_plants,
@@ -3512,7 +3481,7 @@ def main():
         locale_ru=locale_ru, plant_mutations=plant_mutations,
     )
 
-    # Laravel only imports chemistry; sprite and ordnance assets are not needed.
+    # The first Python release focuses on chemistry; optional game assets are separate.
     if "--chemistry-only" in sys.argv:
         return
 
