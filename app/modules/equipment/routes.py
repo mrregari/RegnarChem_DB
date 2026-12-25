@@ -35,7 +35,8 @@ def index():
     category = request.args.get("category", "").strip()[:50]
     sources, selected_source, lineage = _sources(source_key or None)
 
-    base = EquipmentItem.query.join(GameSource).filter(GameSource.is_active.is_(True))
+    active_source_keys = [item.key for item in sources]
+    base = EquipmentItem.query.filter(EquipmentItem.source_fork.in_(active_source_keys))
     if lineage:
         base = base.filter(EquipmentItem.source_fork.in_(lineage))
     available_categories = [
