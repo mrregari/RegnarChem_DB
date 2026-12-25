@@ -1,7 +1,7 @@
 from math import ceil
 
 from flask import Blueprint, abort, render_template, request
-from sqlalchemy import and_, case, func, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 
 from ... import db
@@ -55,49 +55,44 @@ def index():
             EquipmentItem.description.ilike(pattern),
         ))
 
+    # The current exported dataset is about 20k compact records. Grouping after
+    # one eager query keeps this deterministic across SQLite/MySQL and avoids
+    # subtle differences in window-function handling.
     if lineage:
-        order_rank = case(
-            {key: index for index, key in enumerate(lineage)},
-            value=EquipmentItem.source_fork,
-            else_=len(lineage),
-        )
+        source_rank = {key: index for index, key in enumerate(lineage)}
     else:
-        order_rank = EquipmentItem.source_fork.asc()
-    # Group count is calculated independently from representative-row ranking.
-    # This avoids relying on window COUNT behavior across SQLite/MySQL versions.
-    grouped = base.with_entities(
-        EquipmentItem.prototype_id.label("prototype_id"),
-        EquipmentItem.content_hash.label("content_hash"),
-        func.count(EquipmentItem.id).label("copy_count"),
-    ).group_by(
-        EquipmentItem.prototype_id,
-        EquipmentItem.content_hash,
-    ).subquery()
-    ranked = base.with_entities(
-        EquipmentItem.id.label("item_id"),
-        EquipmentItem.prototype_id.label("prototype_id"),
-        EquipmentItem.content_hash.label("content_hash"),
-        func.row_number().over(
-            partition_by=(EquipmentItem.prototype_id, EquipmentItem.content_hash),
-            order_by=(order_rank, EquipmentItem.id.asc()),
-        ).label("position"),
-    ).subquery()
-    cards_query = (
-        db.session.query(EquipmentItem, grouped.c.copy_count)
-        .join(ranked, EquipmentItem.id == ranked.c.item_id)
-        .join(grouped, and_(
-            grouped.c.prototype_id == ranked.c.prototype_id,
-            grouped.c.content_hash == ranked.c.content_hash,
-        ))
-        .options(joinedload(EquipmentItem.source))
-        .filter(ranked.c.position == 1)
-        .order_by(EquipmentItem.name.asc(), EquipmentItem.prototype_id.asc())
+        source_rank = {}
+    records = (
+        base.options(joinedload(EquipmentItem.source))
+        .order_by(EquipmentItem.name.asc(), EquipmentItem.prototype_id.asc(), EquipmentItem.id.asc())
+        .all()
     )
-    total = cards_query.count()
+    grouped_cards = {}
+    for item in records:
+        # Null hashes must never collapse unrelated legacy or manually-added rows.
+        identity = (
+            (item.prototype_id, item.content_hash)
+            if item.content_hash
+            else (item.prototype_id, f"unhashed:{item.id}")
+        )
+        card = grouped_cards.get(identity)
+        if card is None:
+            grouped_cards[identity] = {"item": item, "copies": 1}
+            continue
+        card["copies"] += 1
+        current_rank = source_rank.get(card["item"].source_fork, len(source_rank))
+        candidate_rank = source_rank.get(item.source_fork, len(source_rank))
+        if candidate_rank < current_rank:
+            card["item"] = item
+
+    cards = sorted(
+        grouped_cards.values(),
+        key=lambda card: (str(card["item"].name).casefold(), card["item"].prototype_id),
+    )
+    total = len(cards)
     pages = max(1, ceil(total / 50))
     page = max(1, min(request.args.get("page", 1, type=int), pages))
-    records = cards_query.offset((page - 1) * 50).limit(50).all()
-    cards = [{"item": item, "copies": copies} for item, copies in records]
+    cards = cards[(page - 1) * 50:page * 50]
     return render_template(
         "equipment/index.html",
         cards=cards,
