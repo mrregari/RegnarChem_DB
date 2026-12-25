@@ -36,7 +36,7 @@ def _page(rows, page, per_page):
     return rows[start:start + per_page], page, pages, total
 
 
-@chemistry_bp.get("/")
+@chemistry_bp.get("/", strict_slashes=False)
 def index():
     query = request.args.get("q", "").strip()[:100]
     source_key = request.args.get("source", "").strip()[:80]

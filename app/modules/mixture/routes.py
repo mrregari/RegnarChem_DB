@@ -26,7 +26,7 @@ def _catalog(source_key: str | None):
     return sources, selected, reagents, reactions
 
 
-@mixture_bp.route("/", methods=["GET", "POST"])
+@mixture_bp.route("/", methods=["GET", "POST"], strict_slashes=False)
 def index():
     source_value = request.values.get("source", "").strip()[:80]
     sources, selected_source, reagents, reactions = _catalog(source_value or None)

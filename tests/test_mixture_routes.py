@@ -25,7 +25,7 @@ def test_mixture_builder_calculates_base_ingredients(client, app):
         "reagent_id": "2", "ratio": "1",
     })
     assert response.status_code == 200
-    assert b"План на 4.0" in response.data
+    assert "План на 4.0".encode() in response.data
     assert b"Salt" in response.data
     assert b"8.0" in response.data
 
