@@ -112,16 +112,24 @@ def import_catalog_payload(payload: dict) -> dict[str, int]:
             row.effects = str(item.get("effects") or "") or None
             row.extra_data = item
 
-        for source_id, expected in expected_reagents.items():
-            stale_ids = [row.id for row in existing_reagents
-                         if row.source_id == source_id and row.upstream_id not in expected]
-            if stale_ids:
-                db.session.execute(delete(Reagent).where(Reagent.id.in_(stale_ids)))
-        for source_id, expected in expected_reactions.items():
-            stale_ids = [row.id for row in existing_reactions
-                         if row.source_id == source_id and row.upstream_id not in expected]
-            if stale_ids:
-                db.session.execute(delete(Reaction).where(Reaction.id.in_(stale_ids)))
+        active_source_ids = set(source_ids.values())
+        for key, source in existing_sources.items():
+            if key not in source_by_key:
+                source.is_active = False
+        stale_reagent_ids = [
+            row.id for row in existing_reagents
+            if row.source_id not in active_source_ids
+            or row.upstream_id not in expected_reagents.get(row.source_id, set())
+        ]
+        if stale_reagent_ids:
+            db.session.execute(delete(Reagent).where(Reagent.id.in_(stale_reagent_ids)))
+        stale_reaction_ids = [
+            row.id for row in existing_reactions
+            if row.source_id not in active_source_ids
+            or row.upstream_id not in expected_reactions.get(row.source_id, set())
+        ]
+        if stale_reaction_ids:
+            db.session.execute(delete(Reaction).where(Reaction.id.in_(stale_reaction_ids)))
 
         snapshot = db.session.get(CatalogSnapshot, 1)
         if snapshot is None:
