@@ -29,7 +29,7 @@ DAMAGE_LABELS = {
     "Radiation": "радиация", "Cellular": "клеточный урон", "Genetic": "генетический урон",
     "Structural": "структурный урон", "Airloss": "нехватка воздуха", "Dehydration": "обезвоживание",
 }
-EFFECT_PATTERN = re.compile(r"^(Heals|Deals)\\s+([A-Za-z]+)\\s+(-?[0-9]+(?:\\.[0-9]+)?)(?:\\s*\\(even\\))?$", re.IGNORECASE)
+EFFECT_PATTERN = re.compile(r"^(Heals|Deals)\s+([A-Za-z]+)\s+(-?[0-9]+(?:\.[0-9]+)?)(?:\s*\(even\))?$", re.IGNORECASE)
 
 
 def _mapping(value: Any) -> dict:
@@ -57,22 +57,22 @@ def _number(value: Any) -> float | None:
 
 
 def _parse_effect(raw: str) -> dict | None:
-    line = " ".join(raw.strip().split()).strip(" ;·•\\t\\r\\n")
+    line = " ".join(raw.strip().split()).strip(" ;·•\t\r\n")
     if not line:
         return None
     path = None
-    match = re.match(r"^\\[([^\\]]+)\\]\\s*(.*)$", line)
+    match = re.match(r"^\[([^\]]+)\]\s*(.*)$", line)
     if match:
         path, line = match.group(1), match.group(2).strip()
-    line = re.sub(r"^Effect:\\s*", "", line, flags=re.IGNORECASE)
-    line = re.sub(r"\\s*\\[(?:Touch|Digestion)\\]\\s*$", "", line, flags=re.IGNORECASE)
+    line = re.sub(r"^Effect:\s*", "", line, flags=re.IGNORECASE)
+    line = re.sub(r"\s*\[(?:Touch|Digestion)\]\s*$", "", line, flags=re.IGNORECASE)
     chance = None
-    match = re.search(r"\\s*@\\s*([0-9.]+)\\s*%\\s*$", line)
+    match = re.search(r"\s*@\s*([0-9.]+)\s*%\s*$", line)
     if match:
         chance = f"шанс {float(match.group(1)):g}%"
         line = line[:match.start()].strip()
     conditions: list[str] = []
-    match = re.search(r"\\s*\\(if\\s+(.+)\\)\\s*$", line, flags=re.IGNORECASE)
+    match = re.search(r"\s*\(if\s+(.+)\)\s*$", line, flags=re.IGNORECASE)
     if match:
         conditions = [part.strip() for part in match.group(1).split(",") if part.strip()]
         line = line[:match.start()].strip()
@@ -100,7 +100,7 @@ def _effects_for(reagent: Any) -> list[dict]:
     raw_effects = getattr(reagent, "effects", None) or ""
     if not isinstance(raw_effects, str):
         return []
-    return [parsed for raw in re.split(r"[;\\n]+", raw_effects) if (parsed := _parse_effect(raw))]
+    return [parsed for raw in re.split(r"[;\n]+", raw_effects) if (parsed := _parse_effect(raw))]
 
 
 def _rounded(effects: dict) -> list[dict]:
