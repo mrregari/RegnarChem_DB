@@ -23,6 +23,12 @@ def create_app(test_config=None):
     app.register_blueprint(chemistry_bp)
     app.register_blueprint(feedback_bp)
 
+    @app.cli.command("init-db")
+    def init_db():
+        """Создать таблицы новой Python-версии."""
+        db.create_all()
+        print("База данных инициализирована.")
+
     @app.get("/")
     def index():
         return render_template("index.html")
