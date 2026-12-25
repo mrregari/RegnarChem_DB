@@ -1,0 +1,1 @@
+(() => {const key="regnarchem.device-token.v1";let token=localStorage.getItem(key);if(!/^[a-f0-9]{32}$/.test(token||"")){const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);token=Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");localStorage.setItem(key,token)}window.regnarchemDeviceToken=token})();
