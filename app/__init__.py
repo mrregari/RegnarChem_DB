@@ -30,10 +30,24 @@ def create_app(test_config=None):
     app.register_blueprint(feedback_bp)
     app.register_blueprint(mixture_bp)
 
+    @app.cli.command("db-upgrade")
+    def db_upgrade():
+        """Применить все миграции схемы базы данных."""
+        from .services.migration_runner import upgrade_database
+        try:
+            upgrade_database(app)
+        except Exception as exc:
+            raise click.ClickException(f"Не удалось обновить схему БД: {exc}") from exc
+        click.echo("Миграции базы данных применены.")
+
     @app.cli.command("init-db")
     def init_db():
-        """Создать таблицы Python-версии."""
-        db.create_all()
+        """Совместимый псевдоним команды db-upgrade."""
+        from .services.migration_runner import upgrade_database
+        try:
+            upgrade_database(app)
+        except Exception as exc:
+            raise click.ClickException(f"Не удалось инициализировать БД: {exc}") from exc
         click.echo("База данных инициализирована.")
 
     @app.cli.command("import-catalog")

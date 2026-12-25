@@ -7,7 +7,7 @@ name = "regnarchem-db"
 version = "0.1.0"
 description = "Игровой справочник SS14"
 requires-python = ">=3.11"
-dependencies = ["Flask>=3.0,<4", "Flask-SQLAlchemy>=3.1,<4", "SQLAlchemy>=2.0,<3", "python-dotenv>=1.0,<2", "PyYAML>=6,<7"]
+dependencies = ["Flask>=3.0,<4", "Flask-SQLAlchemy>=3.1,<4", "SQLAlchemy>=2.0,<3", "alembic>=1.13,<2", "python-dotenv>=1.0,<2", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "ruff>=0.6,<1"]
@@ -15,7 +15,7 @@ dev = ["pytest>=8,<9", "ruff>=0.6,<1"]
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["app*"]
-exclude = ["tests*", "tools*"]
+exclude = ["tests*", "tools*", "migrations*"]
 namespaces = false
 
 [tool.setuptools.package-data]

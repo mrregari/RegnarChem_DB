@@ -126,7 +126,7 @@ class MixturePlanner:
         next_stack.add(reagent_id)
         plans = []
         for recipe in candidates:
-            if recipe["state"] not in {"available", "modified"} or not recipe["inputs"]:
+            if recipe["state"] != "available" or not recipe["inputs"]:
                 continue
             if any(not entry["available"] or self._amount(entry["amount"]) is None for entry in recipe["inputs"]):
                 continue

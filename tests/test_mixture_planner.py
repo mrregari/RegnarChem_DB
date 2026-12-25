@@ -75,3 +75,15 @@ def test_planner_validates_targets_volume_and_ratios():
         planner.plan([{"reagent_id": 1, "ratio": 0}], total_volume=1)
     with pytest.raises(ValueError):
         planner.plan([{"reagent_id": 2, "ratio": 1}], total_volume=1)
+
+
+def test_modified_fork_recipe_is_not_used_for_exact_plan():
+    from types import SimpleNamespace
+
+    reagents = [reagent(1, source_key="fork"), reagent(2, source_key="fork", dispenser=True)]
+    recipes = [reaction(1, 1, {"R2": {"amount": 1}}, source_key="fork", extra={"minTemp": 300})]
+    recipes[0].fork_status = {"fork": "modified"}
+    planner = MixturePlanner(reagents, recipes, [source("vanilla"), source("fork", "vanilla")], "fork")
+    result = planner.plan([{"reagent_id": 1, "ratio": 1}], total_volume=2)
+    assert result["components"][0]["tree"]["kind"] == "missing"
+    assert any("не найден рецепт" in warning.casefold() for warning in result["warnings"])
