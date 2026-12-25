@@ -21,7 +21,7 @@ def rate():
     value = data.get("value")
     if kind not in {"reagent", "reaction", "calculator"} or not target:
         return jsonify(error="Некорректный объект оценки."), 400
-    if isinstance(value, bool) or value not in {-1, 1, 2, 3, 4, 5}:
+    if not isinstance(value, int) or isinstance(value, bool) or value not in {-1, 1, 2, 3, 4, 5}:
         return jsonify(error="Недопустимая оценка."), 400
     row = Rating.query.filter_by(target_type=kind, target_id=target, device_hash=device_hash).first()
     if row:
