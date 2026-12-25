@@ -1,5 +1,7 @@
+from flask import template_rendered
+
 from app import db
-from app.models import EquipmentItem
+from app.models import EquipmentItem, GameSource
 from app.services.equipment_importer import import_equipment_payload
 
 
@@ -61,8 +63,24 @@ def test_equipment_directory_collapses_equal_content_across_forks(client, app):
         rows = EquipmentItem.query.order_by(EquipmentItem.source_fork).all()
         assert len(rows) == 2
         assert rows[0].content_hash == rows[1].content_hash
+        assert {row.source_fork for row in rows} == {"vanilla", "fork"}
+        assert GameSource.query.filter_by(is_active=True).count() == 2
+        assert EquipmentItem.query.join(GameSource).filter(GameSource.is_active.is_(True)).count() == 2
         db.session.remove()
-    response = client.get("/equipment")
+
+    rendered = {}
+    def capture(sender, template, context, **extra):
+        if template.name == "equipment/index.html":
+            rendered.update(context)
+
+    template_rendered.connect(capture, app)
+    try:
+        response = client.get("/equipment")
+    finally:
+        template_rendered.disconnect(capture, app)
     assert response.status_code == 200
+    assert rendered.get("total") == 1, rendered
+    assert len(rendered.get("cards", [])) == 1, rendered
+    assert rendered["cards"][0]["copies"] == 2, rendered
     assert "совпадает в 2 форках".encode() in response.data
     assert response.data.count("Same Item".encode()) == 1
