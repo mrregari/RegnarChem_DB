@@ -73,3 +73,40 @@ class Rating(db.Model):
     device_hash = db.Column(db.String(64), nullable=False)
     value = db.Column(db.Integer, nullable=False)
     created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class EquipmentItem(db.Model):
+    __tablename__ = "equipment_items"
+    __table_args__ = (UniqueConstraint("source_fork", "prototype_id", name="uq_equipment_fork_prototype"),)
+
+    id = db.Column(db.Integer, primary_key=True)
+    source_fork = db.Column(db.String(80), db.ForeignKey("game_sources.key"), nullable=False, index=True)
+    source_name = db.Column(db.String(255))
+    prototype_id = db.Column(db.String(255), nullable=False)
+    name = db.Column(db.String(255), nullable=False, index=True)
+    name_en = db.Column(db.String(255))
+    description = db.Column(db.Text)
+    lang = db.Column(db.String(8))
+    content_hash = db.Column(db.String(40), index=True)
+    category = db.Column(db.String(50), nullable=False, default="equipment", index=True)
+    prototype_type = db.Column(db.String(50), nullable=False, default="entity")
+    parent_ids = db.Column(db.JSON, nullable=False, default=list)
+    sprite_path = db.Column(db.String(500))
+    slots = db.Column(db.JSON, nullable=False, default=list)
+    tags = db.Column(db.JSON, nullable=False, default=list)
+    components = db.Column(db.JSON, nullable=False, default=dict)
+    source_file = db.Column(db.String(500))
+    source_url = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
+    source = db.relationship(GameSource, backref="equipment_items")
+
+
+class EquipmentSnapshot(db.Model):
+    __tablename__ = "equipment_snapshots"
+
+    id = db.Column(db.Integer, primary_key=True)
+    schema_version = db.Column(db.Integer, nullable=False)
+    generated_at = db.Column(db.String(40))
+    payload = db.Column(db.JSON, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
