@@ -1,0 +1,7 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}RegnarChem{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+<script defer src="{{ url_for('static', filename='js/device.js') }}"></script></head>
+<body><header><a class="brand" href="/">RegnarChem</a><nav><a href="{{ url_for('chemistry.index') }}">Химия</a><a href="/#calculator">Калькулятор</a></nav></header>
+<main>{% block content %}{% endblock %}</main><footer>Справочник игровых данных Space Station 14</footer></body></html>
