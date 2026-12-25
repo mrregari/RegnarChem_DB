@@ -14,8 +14,8 @@ from .. import db
 from ..models import EquipmentItem, EquipmentSnapshot, GameSource
 
 
-def expected_fork_ids() -> set[str]:
-    """Load the same source registry as the Python extractors without importing PHP config."""
+def load_fork_registry() -> dict:
+    """Load the shared source registry used by both Python extractors."""
     registry_path = Path(__file__).resolve().parents[2] / "tools" / "extractors" / "config.py"
     spec = spec_from_file_location("regnarchem_fork_registry", registry_path)
     if spec is None or spec.loader is None:
@@ -25,7 +25,11 @@ def expected_fork_ids() -> set[str]:
     registry = getattr(module, "FORK_REGISTRY", None)
     if not isinstance(registry, dict) or not registry:
         raise RuntimeError("Реестр FORK_REGISTRY пуст или повреждён")
-    return set(registry)
+    return registry
+
+
+def expected_fork_ids() -> set[str]:
+    return set(load_fork_registry())
 
 
 def _canonical(value: Any) -> Any:
@@ -177,7 +181,8 @@ def validate_equipment_payload(payload: dict, expected_forks: set[str]) -> tuple
 
 
 def import_equipment_payload(payload: dict, expected_forks: set[str] | None = None) -> dict[str, int]:
-    expected_forks = expected_forks or expected_fork_ids()
+    registry = load_fork_registry() if expected_forks is None else {}
+    expected_forks = expected_forks or set(registry)
     items, reports = validate_equipment_payload(payload, expected_forks)
     rules_path = Path(__file__).resolve().parents[2] / "data" / "equipment-components.json"
     rules = json.loads(rules_path.read_text(encoding="utf-8"))
@@ -194,9 +199,17 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
             if source is None:
                 source = GameSource(key=fork, name=source_names[fork])
                 db.session.add(source)
-            source.name = source_names[fork]
+            config = registry.get(fork, {})
+            source.name = source_names[fork] or str(config.get("name") or fork)
+            source.color = str(config.get("color") or source.color or "")[:16] or None
+            source.parent_key = str(config.get("parent_fork") or source.parent_key or "")[:80] or None
             source.is_active = True
-            source.extra_data = {**(source.extra_data or {}), "equipment_report": report}
+            source.extra_data = {
+                **(source.extra_data or {}),
+                "equipment_report": report,
+                "repo": config.get("repo"),
+                "branch": config.get("branch") or "master",
+            }
             source_by_key[fork] = source
         db.session.flush()
 

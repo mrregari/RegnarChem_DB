@@ -10,7 +10,8 @@
 | Python chemistry extractor | Убрать вызов PHP; писать экспорт в `data/catalog.json` | Изменение добавлено |
 | Python equipment extractor | Убрать вызов PHP; выгружать в `data/`; агрегировать все форки | Изменение добавлено |
 | Mixture planner / dose calculations / reaction graph | Перенести доменную логику в независимые Python-сервисы, сохранить тестовые сценарии | Следующий этап |
-| Equipment catalog / loadouts | Сначала перенести оборудование и read-only каталог; пользовательские наборы пересмотреть без аккаунтов | В очереди |
+| Equipment extractor / read-only catalog | Самостоятельная выгрузка, strict full-fork import, schema, list/detail pages, content hashes and variant collapse | Implemented; awaiting latest CI |
+| User equipment loadouts | Не переносить без аккаунтов | Исключено из первой версии |
 | Login, registration, users, roles, admin auth | Не переносить: вход не нужен | Исключено из целевой версии |
 | Comments, favorites, per-user inventory | Не переносить без аккаунтов; при необходимости заменить общими устройствами/локальным хранением | Исключено из первой версии |
 | Botany, medbay, antag reference, species, shift presets | Сохранить исходные данные в snapshot; переносить разделы только после каталога и калькулятора | Отложено |
@@ -22,7 +23,7 @@
 1. Самостоятельные Python-экстракторы и воспроизводимый импорт каталога.
 2. Полноценные страницы реагентов и реакций; фильтры и корректная изоляция данных форков.
 3. Перенос reaction graph, mixture planner и расчёта доз с тестами на старые сценарии.
-4. Перенос оборудования и калькулятора; сокращение интерфейса без смены его визуального языка.
+4. Read-only каталог экипировки; далее — audit remaining calculators and safe public reference sections.
 5. Схемные миграции, проверка чистой установки и обновления данных.
 6. Полный поиск оставшихся PHP/Laravel/Vite зависимостей, удаление заменённых файлов и переходного кода.
 7. CI, тестовый импорт полного экспорта, запуск приложения и draft PR. Слияние остаётся за владельцем репозитория.

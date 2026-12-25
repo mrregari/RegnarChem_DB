@@ -47,3 +47,6 @@ venv/
 .env
 instance/
 *.db
+
+# Generated full export; recreate with tools/extractors/sync_equipment.py
+/data/equipment-items.json
