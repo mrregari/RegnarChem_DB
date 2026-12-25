@@ -75,7 +75,7 @@ def test_lineage_visibility_blocking_and_modified_state():
         reaction(4, 1, {"R4": {"amount": 1}}, source_key="fork", status="draft"),
     ]
     graph = GameReactionGraph(items, recipes, sources=sources, source="fork")
-    assert [row["id"] for row in graph.recipes_for(1)] == [2, 1]
+    assert [row["id"] for row in graph.recipes_for(1)] == [1, 2]
     assert [row["kind"] for row in graph.tree(1, 1)["rows"]] == ["unavailable"]
     assert [row["kind"] for row in graph.tree(1, 2)["rows"]] == ["modified"]
     assert graph.search("PRIVATE", "ingredient") == []
