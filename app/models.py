@@ -2,43 +2,71 @@ from datetime import datetime, timezone
 from sqlalchemy import UniqueConstraint
 from . import db
 
+
 class GameSource(db.Model):
     __tablename__ = "game_sources"
+
     id = db.Column(db.Integer, primary_key=True)
     key = db.Column(db.String(80), nullable=False, unique=True)
-    name = db.Column(db.String(120), nullable=False)
+    name = db.Column(db.String(160), nullable=False)
+    color = db.Column(db.String(16))
+    parent_key = db.Column(db.String(80), index=True)
+    extra_data = db.Column(db.JSON, nullable=False, default=dict)
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+
 
 class Reagent(db.Model):
     __tablename__ = "reagents"
     __table_args__ = (UniqueConstraint("source_id", "upstream_id", name="uq_reagent_source_upstream"),)
+
     id = db.Column(db.Integer, primary_key=True)
     source_id = db.Column(db.Integer, db.ForeignKey("game_sources.id"), nullable=False, index=True)
     upstream_id = db.Column(db.String(255), nullable=False)
     name = db.Column(db.String(255), nullable=False, index=True)
+    name_ru = db.Column(db.String(255))
+    category = db.Column(db.String(120), index=True)
     description = db.Column(db.Text)
-    color = db.Column(db.String(7))
+    color = db.Column(db.String(16))
     effects = db.Column(db.Text)
+    is_base = db.Column(db.Boolean, nullable=False, default=False)
+    is_dispenser = db.Column(db.Boolean, nullable=False, default=False)
     extra_data = db.Column(db.JSON, nullable=False, default=dict)
     source = db.relationship(GameSource, backref="reagents")
+
 
 class Reaction(db.Model):
     __tablename__ = "reactions"
     __table_args__ = (UniqueConstraint("source_id", "upstream_id", name="uq_reaction_source_upstream"),)
+
     id = db.Column(db.Integer, primary_key=True)
     source_id = db.Column(db.Integer, db.ForeignKey("game_sources.id"), nullable=False, index=True)
     upstream_id = db.Column(db.String(255), nullable=False)
     name = db.Column(db.String(255), nullable=False)
-    product_reagent_id = db.Column(db.Integer, db.ForeignKey("reagents.id"), nullable=False)
-    product_amount = db.Column(db.Float, nullable=False)
     ingredients = db.Column(db.JSON, nullable=False, default=dict)
+    products = db.Column(db.JSON, nullable=False, default=dict)
+    min_temp = db.Column(db.Float)
+    max_temp = db.Column(db.Float)
+    mixers = db.Column(db.JSON, nullable=False, default=list)
+    effects = db.Column(db.Text)
     extra_data = db.Column(db.JSON, nullable=False, default=dict)
     source = db.relationship(GameSource, backref="reactions")
-    product = db.relationship(Reagent)
+
+
+class CatalogSnapshot(db.Model):
+    """Полный исходный экспорт: сохраняет поля, которые ещё не нормализованы в таблицы."""
+    __tablename__ = "catalog_snapshots"
+
+    id = db.Column(db.Integer, primary_key=True)
+    schema_version = db.Column(db.String(32), nullable=False)
+    generated_at = db.Column(db.String(40))
+    payload = db.Column(db.JSON, nullable=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=lambda: datetime.now(timezone.utc))
+
 
 class Rating(db.Model):
     __tablename__ = "ratings"
     __table_args__ = (UniqueConstraint("target_type", "target_id", "device_hash", name="uq_rating_device_target"),)
+
     id = db.Column(db.Integer, primary_key=True)
     target_type = db.Column(db.String(40), nullable=False)
     target_id = db.Column(db.String(120), nullable=False)
