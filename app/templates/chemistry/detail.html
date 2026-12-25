@@ -22,7 +22,25 @@
     {% if extra.obtainSources %}<h3>Где получить</h3><ul>{% for source in extra.obtainSources %}<li>{{ source if source is string else source.name|default(source.description|default('Источник')) }}</li>{% endfor %}</ul>{% endif %}
   </section>
   <section class="panel"><h2>Эффекты</h2>
-    {% if reagent.effects %}<p class="effect-text">{{ reagent.effects }}</p>{% else %}<p class="muted">В экспортированных данных нет текстового описания эффектов.</p>{% endif %}
+    {% for section in effect_data.sections %}
+      <div class="effect-section"><h3>{{ section.title }}</h3>
+        {% for effect in section.items %}
+          <article class="effect-entry">
+            <p>{{ effect.text }}</p>
+            {% if effect.pathLabel %}<small class="muted">{{ effect.pathLabel }}</small>{% endif %}
+            {% if effect.chance %}<small class="muted"> · {{ effect.chance }}</small>{% endif %}
+            {% if effect.conditions %}<small class="muted"> · Условие: {{ effect.conditions|join('; ') }}</small>{% endif %}
+            {% if not effect.known %}<small class="muted"> · Исходная игровая строка сохранена</small>{% endif %}
+          </article>
+        {% endfor %}
+      </div>
+    {% endfor %}
+    {% if effect_data.plant_effects %}
+      <div class="effect-section"><h3>Эффекты на растения</h3>
+        {% for effect in effect_data.plant_effects %}<span class="tag">{{ effect.chip }}</span>{% endfor %}
+      </div>
+    {% endif %}
+    {% if not effect_data.total %}<p class="muted">В экспортированных данных нет описания эффектов.</p>{% endif %}
     {% if extra.overdose is defined %}<p><strong>Передозировка:</strong> {{ extra.overdose }}</p>{% endif %}
     {% if extra.criticalOverdose is defined %}<p><strong>Критическая передозировка:</strong> {{ extra.criticalOverdose }}</p>{% endif %}
   </section>

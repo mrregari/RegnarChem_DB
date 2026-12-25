@@ -4,6 +4,7 @@ from flask import Blueprint, abort, render_template, request
 from sqlalchemy.orm import joinedload
 
 from ...models import GameSource, Reaction, Reagent
+from ...services.effect_presenter import for_reagent as present_effects
 from ...services.reaction_graph import GameReactionGraph
 
 chemistry_bp = Blueprint("chemistry", __name__, url_prefix="/chemistry")
@@ -105,6 +106,7 @@ def detail(reagent_id: int):
         "chemistry/detail.html",
         reagent=reagent,
         extra=extra,
+        effect_data=present_effects(reagent),
         recipes=recipes,
         tree=tree,
         sources=sources,
