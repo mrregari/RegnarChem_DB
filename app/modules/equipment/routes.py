@@ -1,7 +1,7 @@
 from math import ceil
 
 from flask import Blueprint, abort, render_template, request
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import joinedload
 
 from ... import db
@@ -63,19 +63,32 @@ def index():
         )
     else:
         order_rank = EquipmentItem.source_fork.asc()
+    # Group count is calculated independently from representative-row ranking.
+    # This avoids relying on window COUNT behavior across SQLite/MySQL versions.
+    grouped = base.with_entities(
+        EquipmentItem.prototype_id.label("prototype_id"),
+        EquipmentItem.content_hash.label("content_hash"),
+        func.count(EquipmentItem.id).label("copy_count"),
+    ).group_by(
+        EquipmentItem.prototype_id,
+        EquipmentItem.content_hash,
+    ).subquery()
     ranked = base.with_entities(
         EquipmentItem.id.label("item_id"),
+        EquipmentItem.prototype_id.label("prototype_id"),
+        EquipmentItem.content_hash.label("content_hash"),
         func.row_number().over(
             partition_by=(EquipmentItem.prototype_id, EquipmentItem.content_hash),
             order_by=(order_rank, EquipmentItem.id.asc()),
         ).label("position"),
-        func.count().over(
-            partition_by=(EquipmentItem.prototype_id, EquipmentItem.content_hash),
-        ).label("copy_count"),
     ).subquery()
     cards_query = (
-        db.session.query(EquipmentItem, ranked.c.copy_count)
+        db.session.query(EquipmentItem, grouped.c.copy_count)
         .join(ranked, EquipmentItem.id == ranked.c.item_id)
+        .join(grouped, and_(
+            grouped.c.prototype_id == ranked.c.prototype_id,
+            grouped.c.content_hash == ranked.c.content_hash,
+        ))
         .options(joinedload(EquipmentItem.source))
         .filter(ranked.c.position == 1)
         .order_by(EquipmentItem.name.asc(), EquipmentItem.prototype_id.asc())

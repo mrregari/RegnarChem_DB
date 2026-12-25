@@ -58,6 +58,9 @@ def test_equipment_directory_collapses_equal_content_across_forks(client, app):
     }
     with app.app_context():
         import_equipment_payload(payload, {"vanilla", "fork"})
+        rows = EquipmentItem.query.order_by(EquipmentItem.source_fork).all()
+        assert len(rows) == 2
+        assert rows[0].content_hash == rows[1].content_hash
         db.session.remove()
     response = client.get("/equipment")
     assert response.status_code == 200
