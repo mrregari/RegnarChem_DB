@@ -12,6 +12,15 @@ dependencies = ["Flask>=3.0,<4", "Flask-SQLAlchemy>=3.1,<4", "SQLAlchemy>=2.0,<3
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "ruff>=0.6,<1"]
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+exclude = ["tests*", "tools*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+app = ["templates/*.html", "templates/**/*.html", "static/**/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
