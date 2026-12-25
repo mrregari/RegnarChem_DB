@@ -4,7 +4,6 @@ from flask import Blueprint, abort, render_template, request
 from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 
-from ... import db
 from ...models import EquipmentItem, GameSource
 
 

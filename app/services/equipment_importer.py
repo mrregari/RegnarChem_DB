@@ -193,7 +193,6 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
         existing_sources = {
             source.key: source for source in db.session.execute(select(GameSource)).scalars().all()
         }
-        source_by_key = {}
         for fork, report in reports.items():
             source = existing_sources.get(fork)
             if source is None:
@@ -210,7 +209,6 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
                 "repo": config.get("repo"),
                 "branch": config.get("branch") or "master",
             }
-            source_by_key[fork] = source
         db.session.flush()
 
         existing_rows = db.session.execute(select(EquipmentItem)).scalars().all()
