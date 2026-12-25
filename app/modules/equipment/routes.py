@@ -4,6 +4,7 @@ from flask import Blueprint, abort, render_template, request
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import joinedload
 
+from ... import db
 from ...models import EquipmentItem, GameSource
 
 
@@ -73,7 +74,8 @@ def index():
         ).label("copy_count"),
     ).subquery()
     cards_query = (
-        EquipmentItem.query.join(ranked, EquipmentItem.id == ranked.c.item_id)
+        db.session.query(EquipmentItem, ranked.c.copy_count)
+        .join(ranked, EquipmentItem.id == ranked.c.item_id)
         .options(joinedload(EquipmentItem.source))
         .filter(ranked.c.position == 1)
         .order_by(EquipmentItem.name.asc(), EquipmentItem.prototype_id.asc())
@@ -82,16 +84,7 @@ def index():
     pages = max(1, ceil(total / 50))
     page = max(1, min(request.args.get("page", 1, type=int), pages))
     records = cards_query.offset((page - 1) * 50).limit(50).all()
-    cards = []
-    for item in records:
-        # Count all identical source variants without loading the complete result set.
-        copies = db.session.query(func.count(EquipmentItem.id)).filter(
-            EquipmentItem.prototype_id == item.prototype_id,
-            EquipmentItem.content_hash == item.content_hash,
-        )
-        if lineage:
-            copies = copies.filter(EquipmentItem.source_fork.in_(lineage))
-        cards.append({"item": item, "copies": copies.scalar() or 1})
+    cards = [{"item": item, "copies": copies} for item, copies in records]
     return render_template(
         "equipment/index.html",
         cards=cards,

@@ -11,6 +11,8 @@ pip install -e ".[dev]"
 cp .env.python.example .env
 flask --app run.py db-upgrade
 flask --app run.py import-catalog
+python tools/extractors/sync_equipment.py
+flask --app run.py import-equipment
 flask --app run.py run
 ```
 
@@ -18,7 +20,7 @@ flask --app run.py run
 
 ## Данные
 
-`data/catalog.json` — экспорт реагентов и реакций по форкам. Команда `import-catalog` идемпотентно обновляет нормализованные таблицы и сохраняет полный снимок JSON, включая поля, которые ещё не представлены отдельными моделями. Одинаковые ID из разных форков остаются отдельными записями.
+`data/catalog.json` — экспорт реагентов и реакций по форкам. `data/equipment-items.json` — полный экспорт экипировки из всех зарегистрированных форков. Команда `import-catalog` идемпотентно обновляет нормализованные таблицы и сохраняет полный снимок JSON, включая поля, которые ещё не представлены отдельными моделями. Одинаковые ID из разных форков остаются отдельными записями.
 
 ## Схема базы
 
