@@ -60,5 +60,6 @@ def test_reagent_effects_merge_verified_text_and_structured_plant_effects():
         effects="[Bloodstream] Deals Poison 1; Ботаника: old display text",
     )
     result = for_reagent(reagent)
-    assert result["total"] == 1
+    assert result["total"] == 2
     assert result["plant_effects"][0]["chip"] == "Вода +2 (30%)"
+    assert any("токсины 1" in item["text"] for section in result["sections"] for item in section["items"])
