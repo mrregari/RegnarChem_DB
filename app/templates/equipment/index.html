@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Экипировка — RegnarChem{% endblock %}
+{% block content %}
+<section class="heading"><p class="eyebrow">SPACE STATION 14 · СПРАВОЧНИК</p><h1>Экипировка</h1><p class="lead">Предметы, характеристики и различия между игровыми форками.</p></section>
+<form class="search" method="get">
+  <label for="q">Поиск предмета</label><input id="q" name="q" value="{{ query }}" maxlength="100" placeholder="Название или ID прототипа">
+  <label for="source">Игровой источник</label><select id="source" name="source"><option value="">Все форки</option>{% for source in sources %}<option value="{{ source.key }}" {% if selected_source == source.key %}selected{% endif %}>{{ source.name }}</option>{% endfor %}</select>
+  <label for="category">Категория</label><select id="category" name="category"><option value="">Все категории</option>{% for value in categories %}<option value="{{ value }}" {% if selected_category == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
+  <button type="submit">Найти</button>
+</form>
+<div class="section-line"><strong>{{ total }}</strong><span>уникальных вариантов найдено</span></div>
+<div class="equipment-list">
+  {% for card in cards %}<a class="equipment-card" href="{{ url_for('equipment.detail', item_id=card.item.id, source=selected_source) }}">
+    <div><h2>{{ card.item.name }}</h2><p>{{ card.item.name_en or card.item.prototype_id }}</p></div>
+    <div class="equipment-meta"><span class="tag">{{ card.item.category }}</span><small>{{ card.item.source.name }}{% if card.copies > 1 %} · совпадает в {{ card.copies }} форках{% endif %}</small></div>
+  </a>
+  {% else %}<div class="empty"><h2>Предметы не найдены</h2><p>Попробуйте изменить поиск или источник.</p></div>{% endfor %}
+</div>
+{% if pages > 1 %}<div class="pagination">{% if page > 1 %}<a href="{{ url_for('equipment.index', q=query, category=selected_category, source=selected_source, page=page-1) }}">← Назад</a>{% endif %}<span>Страница {{ page }} из {{ pages }}</span>{% if page < pages %}<a href="{{ url_for('equipment.index', q=query, category=selected_category, source=selected_source, page=page+1) }}">Далее →</a>{% endif %}</div>{% endif %}
+{% endblock %}

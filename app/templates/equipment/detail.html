@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ item.name }} — RegnarChem{% endblock %}
+{% block content %}
+<p class="eyebrow"><a href="{{ url_for('equipment.index', source=selected_source) }}">ЭКИПИРОВКА</a> / ПРЕДМЕТ</p>
+<section class="detail-heading"><div class="detail-color"></div><div><h1>{{ item.name }}</h1><p class="lead">{{ item.name_en or item.prototype_id }}</p><p class="muted">{{ item.source.name }} · {{ item.prototype_id }}</p></div></section>
+{% if item.description %}<section class="panel"><h2>Описание</h2><p>{{ item.description }}</p></section>{% endif %}
+<section class="panel"><h2>Основные сведения</h2><p><span class="muted">Категория:</span> {{ item.category }}</p><p><span class="muted">Тип прототипа:</span> {{ item.prototype_type }}</p>
+  {% if item.slots %}<p><span class="muted">Слоты:</span> {{ item.slots|join(', ') }}</p>{% endif %}
+  {% if item.tags %}<p><span class="muted">Теги:</span> {% for tag in item.tags %}<span class="tag">{{ tag }}</span>{% endfor %}</p>{% endif %}
+  {% if item.parent_ids %}<p><span class="muted">Родительские прототипы:</span> {{ item.parent_ids|join(', ') }}</p>{% endif %}
+</section>
+<section class="panel"><h2>Компоненты</h2>{% if component_names %}<div class="component-list">{% for name in component_names %}<details><summary>{{ name }}</summary><pre>{{ components[name]|tojson(indent=2) }}</pre></details>{% endfor %}</div>{% else %}<p class="muted">Компоненты в выгрузке отсутствуют.</p>{% endif %}</section>
+{% if item.source_url %}<p class="muted"><a href="{{ item.source_url }}" rel="noopener noreferrer" target="_blank">Открыть исходный файл прототипа</a></p>{% endif %}
+{% endblock %}

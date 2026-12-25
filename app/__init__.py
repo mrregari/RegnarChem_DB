@@ -26,9 +26,11 @@ def create_app(test_config=None):
     from .modules.chemistry.routes import chemistry_bp
     from .modules.feedback.routes import feedback_bp
     from .modules.mixture.routes import mixture_bp
+    from .modules.equipment.routes import equipment_bp
     app.register_blueprint(chemistry_bp)
     app.register_blueprint(feedback_bp)
     app.register_blueprint(mixture_bp)
+    app.register_blueprint(equipment_bp)
 
     @app.cli.command("db-upgrade")
     def db_upgrade():
@@ -49,6 +51,26 @@ def create_app(test_config=None):
         except Exception as exc:
             raise click.ClickException(f"Не удалось инициализировать БД: {exc}") from exc
         click.echo("База данных инициализирована.")
+
+    @app.cli.command("import-equipment")
+    @click.argument("equipment_path", required=False, type=click.Path(path_type=Path))
+    def import_equipment_command(equipment_path=None):
+        """Импортировать полный data/equipment-items.json в БД."""
+        from .services.equipment_importer import import_equipment_payload
+
+        path = equipment_path or (Path(app.root_path).parent / "data" / "equipment-items.json")
+        if not path.is_file():
+            raise click.ClickException(f"Файл каталога экипировки не найден: {path}")
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                payload = json.load(handle)
+            result = import_equipment_payload(payload)
+        except (OSError, json.JSONDecodeError, ValueError, RuntimeError) as exc:
+            raise click.ClickException(str(exc)) from exc
+        click.echo(
+            f"Импортировано: {result['items']} предметов из {result['sources']} форков; "
+            f"добавлено {result['inserted']}, обновлено {result['updated']}, удалено {result['removed']}."
+        )
 
     @app.cli.command("import-catalog")
     @click.argument("catalog_path", required=False, type=click.Path(path_type=Path))
