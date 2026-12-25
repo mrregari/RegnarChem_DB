@@ -58,15 +58,15 @@ def test_equipment_directory_collapses_equal_content_across_forks(client, app):
             {"fork": "fork", "name": "Fork", "files": 1, "items": 1, "failed_files": 0, "truncated": False},
         ],
     }
-    with app.app_context():
-        import_equipment_payload(payload, {"vanilla", "fork"})
-        rows = EquipmentItem.query.order_by(EquipmentItem.source_fork).all()
-        assert len(rows) == 2
-        assert rows[0].content_hash == rows[1].content_hash
-        assert {row.source_fork for row in rows} == {"vanilla", "fork"}
-        assert GameSource.query.filter_by(is_active=True).count() == 2
-        assert EquipmentItem.query.join(GameSource).filter(GameSource.is_active.is_(True)).count() == 2
-        db.session.remove()
+    # The app fixture already provides an application context. Import and
+    # request must share it, just as a normal Flask request does.
+    import_equipment_payload(payload, {"vanilla", "fork"})
+    rows = EquipmentItem.query.order_by(EquipmentItem.source_fork).all()
+    assert len(rows) == 2
+    assert rows[0].content_hash == rows[1].content_hash
+    assert {row.source_fork for row in rows} == {"vanilla", "fork"}
+    assert GameSource.query.filter_by(is_active=True).count() == 2
+    assert EquipmentItem.query.join(GameSource).filter(GameSource.is_active.is_(True)).count() == 2
 
     rendered = {}
     def capture(sender, template, context, **extra):
