@@ -136,10 +136,14 @@ def validate_equipment_payload(payload: dict, expected_forks: set[str]) -> tuple
         if fork in report_by_fork:
             raise ValueError(f"Повторный отчёт форка {fork}")
         report_by_fork[fork] = report
-        if report.get("error") or report.get("truncated") is True:
+        if report.get("error") or report.get("truncated") is not False:
             raise ValueError(f"Выгрузка форка {fork} неполная")
-        if report.get("failed_files") != 0 or not isinstance(report.get("files"), int) or report["files"] <= 0:
-            raise ValueError(f"Форк {fork}: есть ошибки чтения или нет проверенных файлов")
+        if type(report.get("failed_files")) is not int or report["failed_files"] != 0:
+            raise ValueError(f"Форк {fork}: есть ошибки чтения файлов")
+        if type(report.get("files")) is not int or report["files"] <= 0:
+            raise ValueError(f"Форк {fork}: нет проверенных файлов")
+        if type(report.get("items")) is not int or report["items"] < 0:
+            raise ValueError(f"Форк {fork}: некорректное число предметов")
     missing = expected_forks - set(report_by_fork)
     unexpected = set(report_by_fork) - expected_forks
     if missing or unexpected:
@@ -154,6 +158,8 @@ def validate_equipment_payload(payload: dict, expected_forks: set[str]) -> tuple
         prepared = item
         fork = prepared.get("source_fork")
         prototype_id = prepared.get("prototype_id")
+        if not isinstance(fork, str) or not isinstance(prototype_id, str) or not prototype_id.strip():
+            raise ValueError("У записи должны быть текстовые source_fork и prototype_id")
         if fork not in expected_forks:
             raise ValueError(f"Неизвестный source_fork у записи {prototype_id}")
         identity = (fork, prototype_id)
@@ -197,6 +203,7 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
         existing_rows = db.session.execute(select(EquipmentItem)).scalars().all()
         by_identity = {(row.source_fork, row.prototype_id): row for row in existing_rows}
         identities = set()
+        inserted = updated = 0
         for item in prepared_items:
             fork, prototype_id = item["source_fork"], item["prototype_id"]
             identities.add((fork, prototype_id))
@@ -204,6 +211,9 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
             if row is None:
                 row = EquipmentItem(source_fork=fork, prototype_id=prototype_id)
                 db.session.add(row)
+                inserted += 1
+            else:
+                updated += 1
             for field in (
                 "source_name", "name", "name_en", "description", "lang", "content_hash",
                 "category", "prototype_type", "parent_ids", "sprite_path", "slots", "tags",
@@ -243,4 +253,4 @@ def import_equipment_payload(payload: dict, expected_forks: set[str] | None = No
         db.session.rollback()
         raise
 
-    return {"sources": len(reports), "items": len(prepared_items), "updated": len(by_identity), "removed": len(stale_ids)}
+    return {"sources": len(reports), "items": len(prepared_items), "inserted": inserted, "updated": updated, "removed": len(stale_ids)}
