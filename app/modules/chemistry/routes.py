@@ -106,7 +106,11 @@ def detail(reagent_id: int):
         "chemistry/detail.html",
         reagent=reagent,
         extra=extra,
-        effect_data=present_effects(reagent),
+        effect_data=present_effects(reagent, {
+            item.upstream_id: item.name
+            for item in graph.reagents().values()
+            if item.upstream_id
+        }),
         recipes=recipes,
         tree=tree,
         sources=sources,

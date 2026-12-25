@@ -221,6 +221,7 @@ def parse(raw: str, reagent_names: dict[str, str] | None = None) -> dict | None:
         item["pathLabel"], item["section"] = PATHS.get(path, (path, "body"))
         body = match[2]
 
+    body = re.sub(r"^Effect:\s*", "", body, flags=re.I)
     match = re.search(r"\s*@\s*([0-9.]+)\s*%\s*$", body)
     if match:
         item["chance"] = "шанс " + num(float(match[1])) + "%"
@@ -285,7 +286,7 @@ def parse(raw: str, reagent_names: dict[str, str] | None = None) -> dict | None:
         item["kind"] = "add"
         reagent = reagent_names.get(match[3], match[3])
         item["text"] = ("Добавляет " if match[1] == "Adds" else "Удаляет ") + num(float(match[2])) + " ед. " + reagent
-        item["details"].append({"reagent": match[3], "amount": float(match[2]), "mode": match[1]})
+        item["details"].append({"reagent": match[3], "name": reagent, "amount": float(match[2]), "mode": match[1]})
         return item
     match = re.fullmatch(r"(Thirst|Hunger)\s+x(-?[0-9.]+)", body)
     if match:
@@ -412,10 +413,10 @@ def build(lines: list[str], reagent_names: dict[str, str] | None = None) -> dict
     return {"sections": sections, "summary": summary, "total": len(items)}
 
 
-def for_reagent(reagent: Any) -> dict:
+def for_reagent(reagent: Any, reagent_names: dict[str, str] | None = None) -> dict:
     extra = getattr(reagent, "extra_data", None)
     extra = extra if isinstance(extra, dict) else {}
-    names = getattr(reagent, "_reagent_names", {}) or {}
+    names = reagent_names or {}
     lines = []
     verified = extra.get("verifiedMechanics", [])
     if isinstance(verified, list):
