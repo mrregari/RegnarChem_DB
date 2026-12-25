@@ -21,6 +21,10 @@ from collections import defaultdict
 
 import yaml
 
+EXTRACTOR_DIR = Path(__file__).resolve().parent
+if str(EXTRACTOR_DIR) not in sys.path:
+    sys.path.insert(0, str(EXTRACTOR_DIR))
+
 from config import (
     FORK_REGISTRY,
     OTHER_REAGENT_SOURCES, DANGEROUS_INTERACTIONS,

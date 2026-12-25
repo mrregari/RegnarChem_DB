@@ -10,6 +10,10 @@ import argparse, hashlib, json, os, re, sys, tempfile, time, urllib.error, urlli
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import yaml
+
+EXTRACTOR_DIR = Path(__file__).resolve().parent
+if str(EXTRACTOR_DIR) not in sys.path:
+    sys.path.insert(0, str(EXTRACTOR_DIR))
 from config import FORK_REGISTRY
 
 ROOT = Path(os.environ.get('SS14_PROJECT_ROOT') or Path(__file__).resolve().parents[2])
